@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+import numpy as np
+
+import argparse
+import os
+import pandas as pd
+
+import open3d as o3d
+
+from web_scanner import animateGeometries
+
+POINT_CLOUD_FORMATS = ['npy', 'csv', 'pcd']
+
+if __name__ == '__main__':  
+    parser = argparse.ArgumentParser()
+
+    parser.add_argument(dest='inputPath', type=str)
+    parser.add_argument('-o', dest='outputPath', type=str, default=None)
+
+    args = parser.parse_args()
+
+    # If we are explicitly given a name, we use that, and otherwise
+    # generate one from the input name
+    if args.outputPath is not None:
+        outputExt = args.outputPath.split('.')[-1].lower()
+
+        if outputExt != 'gif':
+            outputPath = args.outputPath + '.gif'
+        else:
+            outputPath = args.outputPath
+    else:
+        outputPath = '.'.join(args.inputPath.split('/')[-1].split('.')[:-1]) + '.gif'
+
+    print(f'Generating gif for: {args.inputPath}')
+    print(f'Output file: {outputPath}')
+ 
+    inputExt = args.inputPath.split('.')[-1].lower()
+    # Read in data
+    if inputExt == 'csv':
+        rawData = np.genfromtxt(args.inputPath, delimiter=',')
+        
+    elif inputExt == 'npy':
+        with open(args.inputPath, 'rb') as f:
+            rawData = np.load(f)
+
+    elif inputExt == 'pcd':
+        rawData = np.asarray(o3d.io.read_point_cloud(args.inputPath).points)
+    
+    else:
+        raise Exception(f'Unsupported input format: {inputExt}')
+
+    pcd = o3d.geometry.PointCloud()
+    # Reorder the dimensions, so that way the data is rightside-up
+    # If you use this for different data, you might want to change this
+    pcd.points = o3d.utility.Vector3dVector(rawData[:,[0,2,1]])
+    # Make points black
+    pcd.paint_uniform_color((0, 0, 0))
+
+    # Most of these kwargs are just chosen manually, to make the animation
+    # look reasonable. Feel free to change parameters below the first
+    # line as needed.
+    animateGeometries([pcd], outputPath, endAutomatically=True,
+                      rotationSpeed=6, maxFrames=200,
+                      crop=True, pointSize=3, outputFormat='mp4')
+
+    print(f'Saved as {outputPath}')
+
+    

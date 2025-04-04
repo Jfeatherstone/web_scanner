@@ -1,0 +1,230 @@
+import numpy as np
+import matplotlib.pyplot as plt
+
+import open3d as o3d
+
+from PIL import Image
+import cv2
+
+def generateMovie(images, outputFile='output.mp4', fps=30, progressBar=False):
+    """
+    Parameters
+    ----------
+    images : str or list(str) or list(numpy.ndarray[H,W])
+        Collection of images to be saved as a movie. Can be
+        passed in several different ways:
+
+            str : If the path to a directory is given, all of the images
+            (defined by having any of the `IMAGE_EXTENSIONS`) will be saved
+            in alphabetical order.
+
+            list(str) : If a list of strings is given, they will assumed
+            to be the paths to a series of images, which will be saved
+            according to the ordering of the list.
+
+            list(numpy.ndarray[H,W]) : Otherwise, a list of image data can
+            be passed directly (not recommended, will use a lot of memory).
+    """
+    h, w = checkImageType(images[0]).shape
+
+    fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+    video = cv2.VideoWriter(outputFile, fourcc, fps, (w, h))
+
+    for image in tqdm(images) if progressBar else images:
+        video.write(cv2.cvtColor(checkImageType(image), cv2.COLOR_RGB2BGR))
+
+    video.release()
+
+def visualizePointCloud(points, c=None):
+    """
+    """
+    d = np.shape(points)[-1]
+
+    # For 3D, use open3d, since it is much faster and more
+    # user friendly than mpl
+    if d == 3:
+        pointCloud = o3d.geometry.PointCloud()
+        pointCloud.points = o3d.utility.Vector3dVector(points)
+
+        #axis = o3d.geometry.TriangleMesh.create_coordinate_frame(size=3, origin=pointCloud.get_center())
+
+        o3d.visualization.draw_geometries([pointCloud])
+
+    # For 2D, use mpl
+    elif d == 2:
+        plt.scatter(*points.T)
+        plt.show()
+
+def visualizeGumfootedThreads(points, traps):
+    """
+    Parameters
+    ----------
+    points : numpy.ndarray[N,3]
+
+    traps : numpy.ndarray[M,2,3]
+        M pairs of points defining the gumfooted lines.
+    """
+
+    # Will always be 3d, since webs are 3d
+    pointCloud = o3d.geometry.PointCloud()
+    pointCloud.points = o3d.utility.Vector3dVector(points)
+
+    # Create line objects
+    lineSet = o3d.geometry.LineSet()
+    lineSet.points = o3d.utility.Vector3dVector(traps.reshape((np.prod(traps.shape[:2]), traps.shape[-1])))
+    lineSet.lines = o3d.utility.Vector2iVector([[2*i,2*i+1] for i in range(len(traps))])
+    lineSet.colors = o3d.utility.Vector3dVector(np.array([[1, 0, 0] for _ in range(len(traps))]))
+
+    o3d.visualization.draw_geometries([pointCloud, lineSet])
+
+
+def animateGeometries(geometries, outputFile=None, rotationSpeed=5, maxFrames=None, fps=30, pointSize=7, lineWidth=5, zoom=0.8, backgroundColor=[1,1,1], crop=False, cropPadding=10, outputFormat='gif', endAutomatically=True):
+    """
+    Create an animation of a set of geometries rotating.
+
+    Uses Open3D as the graphical framework.
+
+    Parameters
+    ----------
+    geometries : list(open3d.geometry.Geometry)
+        The list of geometries to draw, eg. point clouds, line sets, etc.
+
+    outputFile : str or None
+        The name of the animation file that will be saved. If it includes
+        an (acceptable) extension, the output type will be automatically
+        chosen; otherwise, the output format will be set by the
+        kwarg `outputFormat`.
+
+        If `None`, no file will be saved, the animation will just be
+        played.
+
+    rotationSpeed : int
+        The speed of the rotation during the animation.
+
+    maxFrames : int or None
+        The total number of frames to save; if `None`, no limit will
+        be applied.
+
+        Note that I can't figure out how to exit a window automatically,
+        so the window itself will continue existing until the user manually
+        presses 'q', but no more than `maxFrames` will actually be saved.
+
+    fps : int
+        The frames per second of the output animation.
+
+    pointSize : float
+        The size of points for point clouds.
+
+    lineWidth : float
+        The width of lines for line sets (WIP).
+
+    zoom : float
+        The zoom setting for the view.
+
+    backgroundColor : [float, float, float]
+        The background color for the animation.
+
+    crop : bool
+        Whether to crop the animation to a minimal window size (plus
+        padding) that only includes pixels that actually change
+        during the animation.
+
+    cropPadding : int
+        The amount of padding to add around the animation if
+        `crop=True`.
+
+    outputFormat : 'gif' or 'mp4'
+        The output format for the animation. Overridden if an extension is
+        directly included in the file name (`outputFile`).
+        
+    """
+    # Import these here since they are needed in the rest of this file
+    # and this is sortof a debug method
+    import cv2
+    from PIL import Image
+    import open3d as o3d
+
+    ALLOWED_FORMATS = ['gif', 'mp4']
+
+    if outputFile is not None:
+        # Try to infer the output format from the file name
+        potentialExtension = outputFile.split('.')[-1].lower()
+        if potentialExtension in ALLOWED_FORMATS:
+            outputFormat = potentialExtension
+            fullOutputPath = outputFile
+        else:
+            # Otherwise, we have to append whatever the provided extension is
+            outputFormat = outputFormat.lower()
+
+            # But first make sure the provided format is allowed
+            if outputFormat not in ALLOWED_FORMATS:
+                raise Exception(f'Invalid output format specified: {outputFormat}; available options are {ALLOWED_FORMATS}.')
+
+            fullOutputPath = f'{outputFile}.{outputFormat}'
+
+    images = []
+    #initialRotation = (0, 90)
+
+    def update_view(vis):
+
+        opt = vis.get_render_option()
+        opt.background_color = np.asarray(backgroundColor)
+
+        vis.get_render_option().point_size = pointSize
+        vis.get_render_option().line_width = lineWidth
+
+        ctr = vis.get_view_control()
+
+        ctr.rotate(rotationSpeed, 0)
+        ctr.set_zoom(zoom)
+
+        if outputFile is not None and (maxFrames is None or len(images) < maxFrames):
+            image = (np.array(vis.capture_screen_float_buffer(False))*255).astype(np.uint8)
+            images.append((image).astype(np.uint8))
+       
+        if endAutomatically and len(images) >= maxFrames:
+            vis.register_animation_callback(None)
+            vis.destroy_window()
+
+        return False
+
+    o3d.visualization.draw_geometries_with_animation_callback(geometries,
+                                                              update_view)
+
+    if outputFile is None:
+        return
+
+
+    if crop:
+        # If we want to crop, we should see if there are any pixels that only
+        # ever take on the value of the background color
+        usedPixels = np.sum(np.array(images) - np.array(backgroundColor)*255, axis=0)
+        usedPixels = np.sum(usedPixels**2, axis=-1)
+
+        usedIndices = np.array(np.where(usedPixels > 1e-8))
+        cropBounds = [max(np.min(usedIndices[0])-cropPadding, 0),
+                      min(np.max(usedIndices[0])+cropPadding, images[0].shape[0]),
+                      max(np.min(usedIndices[1])-cropPadding, 0),
+                      min(np.max(usedIndices[1])+cropPadding, images[0].shape[1])]
+
+    else:
+        cropBounds = [0, images[0].shape[1], 0, images[0].shape[0]]
+
+    for i in range(len(images)):
+        images[i] = images[i][cropBounds[0]:cropBounds[1],cropBounds[2]:cropBounds[3]]
+
+    if outputFormat == 'mp4':
+        fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+        video = cv2.VideoWriter(fullOutputPath, fourcc, fps, (images[0].shape[1], images[0].shape[0]))
+
+        for image in images:
+            video.write(cv2.cvtColor(image, cv2.COLOR_RGB2BGR))
+
+        video.release()
+
+    if outputFormat == 'gif':
+        for i in range(len(images)):
+            images[i] = Image.fromarray(images[i])
+
+        images[0].save(fullOutputPath, save_all=True, append_images=images[1:], loop=0, duration=int(1/fps*1e3))
+
