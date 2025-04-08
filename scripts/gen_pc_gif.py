@@ -8,6 +8,12 @@ import pandas as pd
 
 import open3d as o3d
 
+# This script file is located in its own directory, so just
+# to be safe, we add the parent directory (not needed if the package
+# is installed through pip).
+import sys
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 from web_scanner import animateGeometries
 
 POINT_CLOUD_FORMATS = ['npy', 'csv', 'pcd']

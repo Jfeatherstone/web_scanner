@@ -29,6 +29,12 @@ from pepe.topology import spatialClusterCenters
 from multiprocessing import Pool, Lock
 from multiprocessing.sharedctypes import Array
 
+# This script file is located in its own directory, so just
+# to be safe, we add the parent directory (not needed if the package
+# is installed through pip).
+import sys
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 from web_scanner import analyzeFrame_MaxBrightness
 
 RAW_IMAGE_EXTENSIONS = ['nef']
