@@ -208,7 +208,7 @@ def animateGeometries(geometries, outputFile=None, rotationSpeed=5, maxFrames=No
                       min(np.max(usedIndices[1])+cropPadding, images[0].shape[1])]
 
     else:
-        cropBounds = [0, images[0].shape[1], 0, images[0].shape[0]]
+        cropBounds = [0, images[0].shape[0], 0, images[0].shape[1]]
 
     for i in range(len(images)):
         images[i] = images[i][cropBounds[0]:cropBounds[1],cropBounds[2]:cropBounds[3]]

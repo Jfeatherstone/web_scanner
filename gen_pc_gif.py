@@ -3,6 +3,7 @@ import numpy as np
 
 import argparse
 import os
+import sys
 import pandas as pd
 
 import open3d as o3d
@@ -16,6 +17,8 @@ if __name__ == '__main__':
 
     parser.add_argument(dest='inputPath', type=str)
     parser.add_argument('-o', dest='outputPath', type=str, default=None)
+    parser.add_argument('-d', dest='outputDir', type=str, default='')
+    parser.add_argument('-f', dest='overwrite', action='store_const', default=False)
 
     args = parser.parse_args()
 
@@ -25,14 +28,20 @@ if __name__ == '__main__':
         outputExt = args.outputPath.split('.')[-1].lower()
 
         if outputExt != 'gif':
-            outputPath = args.outputPath + '.gif'
+            outputName = args.outputPath + '.gif'
         else:
-            outputPath = args.outputPath
+            outputName = args.outputPath
     else:
-        outputPath = '.'.join(args.inputPath.split('/')[-1].split('.')[:-1]) + '.gif'
+        outputName = '.'.join(args.inputPath.split('/')[-1].split('.')[:-1]) + '.gif'
+
+    outputPath = os.path.join(args.outputDir, outputName)
 
     print(f'Generating gif for: {args.inputPath}')
     print(f'Output file: {outputPath}')
+
+    if os.path.exists(outputPath) and not args.overwrite:
+        print('Warning, output file already exists! Ending...\n')
+        sys.exit()
  
     inputExt = args.inputPath.split('.')[-1].lower()
     # Read in data
@@ -60,9 +69,7 @@ if __name__ == '__main__':
     # look reasonable. Feel free to change parameters below the first
     # line as needed.
     animateGeometries([pcd], outputPath, endAutomatically=True,
-                      rotationSpeed=6, maxFrames=200,
-                      crop=True, pointSize=3, outputFormat='mp4')
+                      rotationSpeed=6, maxFrames=300, zoom=0.5,
+                      crop=False, pointSize=3, outputFormat='mp4')
 
-    print(f'Saved as {outputPath}')
-
-    
+    print(f'Saved as {outputPath}\n') 
