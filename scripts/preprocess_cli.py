@@ -45,10 +45,10 @@ IMAGE_EXTENSIONS = ['jpg', 'png', 'tif']
 # rawpy.postprocess() function, chosen manually.
 DEFAULT_RAWPY_PARAMS = {'use_camera_wb': False,
                         'use_auto_wb': False,
-                        'user_black': 75,
+                        'user_black': 0,
                         'no_auto_bright': True,
                         'highlight_mode': 1,
-                        'exp_shift': 2}
+                        'exp_shift': 5}
 
 # Explanation of parameters:
 # See the lab notebook post "Converting from Raw Image Types" for more info.

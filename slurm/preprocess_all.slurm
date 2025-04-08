@@ -55,9 +55,7 @@ done
 
 # copy our result back to Bucket. We use "scp" to copy the data 
 # back as bucket isn't writable directly from the compute nodes.
-if [ -d models ]; then
-    scp -r ./* "deigo:$dataFolder"
-fi
+scp -r ./* "deigo:$dataFolder"
 
 # Clean up by removing our temporary directory
-#rm -r $tempdir
+rm -r $tempdir
