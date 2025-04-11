@@ -6,29 +6,32 @@ from scipy.spatial import KDTree
 
 from pepe.utils import courseGrainField
 
-def removeBottomPoints(points, zFrac=0.03, debug=False):
+import robust_laplacian
+
+
+def removeBottomPoints(points, zFrac=0.03, axis=-1, debug=False):
     """
     """
     if debug:
-        plt.hist(points[:,-1], bins=50)
-        plt.axvline((np.max(points[:,-1]) - np.min(points[:,-1]))*zFrac, c='red', linestyle='--')
+        plt.hist(points[:,axis], bins=50)
+        plt.axvline((np.max(points[:,axis]) - np.min(points[:,axis]))*zFrac, c='red', linestyle='--')
         plt.show()
 
-    cleanPoints = points[points[:,-1] - np.min(points[:,-1]) > (np.max(points[:,-1]) - np.min(points[:,-1]))*zFrac]
+    cleanPoints = points[points[:,axis] - np.min(points[:,axis]) > (np.max(points[:,axis]) - np.min(points[:,axis]))*zFrac]
 
     return cleanPoints
 
 
-def removeTopPoints(points, zFrac=0.03, debug=False):
+def removeTopPoints(points, zFrac=0.03, axis=-1, debug=False):
     """
     """
 
     if debug:
-        plt.hist(points[:,-1], bins=50)
-        plt.axvline((np.max(points[:,-1]) - np.min(points[:,-1]))*zFrac, c='red', linestyle='--')
+        plt.hist(points[:,axis], bins=50)
+        plt.axvline((np.max(points[:,axis]) - np.min(points[:,axis]))*zFrac, c='red', linestyle='--')
         plt.show()
 
-    cleanPoints = points[points[:,-1] - np.min(points[:,-1]) < (np.max(points[:,-1]) - np.min(points[:,-1]))*(1 - zFrac)]
+    cleanPoints = points[points[:,axis] - np.min(points[:,axis]) < (np.max(points[:,axis]) - np.min(points[:,axis]))*(1 - zFrac)]
 
     return cleanPoints
 
@@ -69,7 +72,7 @@ def contractPointsAlongDimension(points, dim=0, p=1, latticeSize=100):
         Contracted points, in the same order as the input.
     """
     # Compute the density field
-    densityField, fieldSpacing, fieldCorner = courseGrainField(points, defaultLatticeSize=latticeSize, returnSpacing=True, returnCorner=True)
+    densityField, fieldSpacing, fieldCorner = courseGrainField(points, fieldSize=latticeSize, returnSpacing=True, returnCorner=True)
 
     dimSizeArr = densityField.shape
     # Planar dimensions refers to the two dimensions that we are
@@ -175,3 +178,94 @@ def contractPointsAlongDimension(points, dim=0, p=1, latticeSize=100):
 
     return newPoints
 
+def contractPoints(points, referencePoints=None, pointMasses=None, attraction=1.0, contraction=0.5):
+    """
+    Perform Laplacian contraction on a set of points, potentially in relation to
+    a reference set of points (points that should attract other points but not
+    move themselves).
+
+    Parameters
+    ----------
+    points : numpy.ndarray[N,d]
+        Collection of points in d-dimensions to be contracted.
+
+    referencePoints : numpy.ndarray[M,d], optional
+        Set of points that should be included in the contraction but not
+        be allowed to move.
+
+    pointMasses : numpy.ndarray[N], optional
+        The mass of each point in the collection `points`, where a higher
+        value means it moves less and affects others more, and vice
+        versa. By default, all points are equal.
+
+    attraction : float
+        Coefficient for attraction strength, controlling how strongly
+        points are attracted to their original position.
+
+    contraction : float
+        Coefficient for contraction strength, controlling how strongly
+        points are attracted to other points.
+
+    Returns
+    -------
+    contractedPoints : numpy.ndarray[N,d]
+
+    """
+    dim = np.shape(points)[-1]
+
+    if hasattr(referencePoints, '__iter__'):
+        allPoints = np.concatenate((points, referencePoints))
+        
+        # Compute the laplacian and mass matrix
+        L, M = robust_laplacian.point_cloud_laplacian(allPoints)
+
+        # We should only have positive attraction towards reference
+        # points, and we should have slight negative attraction towards
+        # regular points (to avoid clumping)
+        if hasattr(pointMasses, '__iter__'):
+            pointRepulsion = attraction * pointMasses
+        else:
+            pointRepulsion = attraction * np.ones(len(points))
+            
+        # Multiply the attraction of the reference points by a very large number so
+        # they don't move from their original positions much
+        referencePointAttraction = attraction * np.ones(len(referencePoints))*1e6
+        pointContraction = contraction * 1e3 * np.sqrt(np.mean(M.diagonal())) * np.ones(len(points))
+        referencePointContraction = contraction * 1e3 * np.sqrt(np.mean(M.diagonal())) * np.ones(len(referencePoints))
+
+        # Define weight matrices
+        WH = sparse.diags(np.concatenate((pointRepulsion, referencePointAttraction)))
+        WL = sparse.diags(np.concatenate((pointContraction, referencePointContraction)))  # I * laplacian_weighting
+
+    else:
+        allPoints = points
+        
+        # Compute the laplacian and mass matrix
+        L, M = robust_laplacian.point_cloud_laplacian(allPoints)
+        
+        attractionWeights = attraction * np.ones(M.shape[0])
+        # This is weighted by the sqrt of the mean of the mass matrix, not really sure why, but :/
+        contractionWeights = contraction * 1e3 * np.sqrt(np.mean(M.diagonal())) * np.ones(M.shape[0])
+
+        # Define weight matrices
+        WH = sparse.diags(attractionWeights)
+        WL = sparse.diags(contractionWeights)  # I * laplacian_weighting
+
+    A = sparse.vstack([L.dot(WL), WH]).tocsc()
+    b = np.vstack([np.zeros((allPoints.shape[0], 3)), WH.dot(allPoints)])
+
+    A_new = A.T @ A
+
+    # Solve each dimension separately
+    solvedAxes = [sla.spsolve(A_new, A.T @ b[:,i], permc_spec='COLAMD') for i in range(dim)]
+    # If we are in 2D, just add back in the previous z dimension (no need to solve it since
+    # we will throw it away eventually)
+    if dim == 2:
+        solvedAxes += [list(points[:,2])]
+    ret = np.vstack(solvedAxes).T
+
+    if (np.isnan(ret)).all():
+        #logging.warn('Matrix is exactly singular. Stopping Contraction.')
+        ret = points
+
+    return ret[:len(points)]

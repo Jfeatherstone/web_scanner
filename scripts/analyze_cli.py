@@ -1,29 +1,36 @@
 #!/usr/bin/env python3
 """
+This script takes in the path to a folder of images, and extracts points
+of interest from each image, creating a 3D point cloud.
+
+While there are several algorithms available, this script currently
+using a probabilistic sampling algorithm ("Metropolis") similar to the
+Ising model, with the energy being a function of the pixel brightness.
 
 The function is parallelized using the `-p` flag.
 
 Command Line Usage
 ------------------
-python3 analyze_cli [opts] <dataset_path>
+python3 analyze_cli.py [opts] <dataset_path>
 
 Command Line Options
 --------------------
-Output Path, -o
+Input path
+    Input path to the data; can be either a folder containing images,
+    or a video file.
+
+Output path, -o
+    Output file path for the data
+
+Output extension, -oe
     Output file path for the data
 
 Processes, -p
     Number of processors to use
 
-G2 threshold, -g
-    Static threshold for the magnitude of the gradient squared
-
-Cluster length, -l
-    Cluster length parameter for the clustering algorithm
-
-Minimum weight, -w
-    Static threshold for the weight (fraction of points included)
-    of the clusters.
+Config name, -c
+    The name of the preset configuration in this script to use.
+    See below imports for description of each configuration.
 
 Start index, -s
     Index of the frame to start the analysis with
@@ -33,7 +40,7 @@ End index, -e
 
 Mask, -m
     Path to the mask file to use. If not given, will
-    look for the file 'mask.JPG' in the <dataset_path>
+    look for the file 'mask.png' in the <dataset_path>
     (only if it is a directory)
 
 Downsample factor, --ds
@@ -75,7 +82,8 @@ from multiprocessing.sharedctypes import Array
 import sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from web_scanner import analyzeFrame_MaxBrightness, analyzeFrame_Metropolis, analyzeFrame_MetropolisLin, removeBottomPoints, removeTopPoints, contractPointsAlongDimension
+from web_scanner import analyzeFrame_MaxBrightness, analyzeFrame_Metropolis, analyzeFrame_MetropolisLin
+from web_scanner import removeBottomPoints, removeTopPoints, contractPointsAlongDimension
 
 # When providing an input path, we can either specify a video
 # file with one of the former extensions, or a directory containing
@@ -85,14 +93,45 @@ IMAGE_EXTENSIONS = ['jpg', 'png', 'tif', 'nef']
 
 DEFAULT_MASK_NAME = 'mask.png'
 
+#############################################
+# Configurations
+#
+# These presets are manually entered for importing data of a specific
+# type.
+
+# RED
+# These values were measured by rotation student Yuliya Osika.
+# Stage mm per step is reused from the old setup, since it
+# should not have changed.
+redConfig = {"CAMERA_MM_PER_PIXEL": 0.0328,
+             "STAGE_MM_PER_STEP": 0.00625,
+             "STAGE_STEPS_PER_IMAGE": 20,
+             "motionDirection": 2,
+             "channel": 0,
+             "reversePlane": False}
+
+# GREEN
+# These values were measured by rotation student Yuliya Osika
+greenConfig = {"CAMERA_MM_PER_PIXEL": 0.0438,
+               "STAGE_MM_PER_STEP": 0.00625,
+               "STAGE_STEPS_PER_IMAGE": 20,
+               "motionDirection": 1,
+               "channel": 1,
+               "reversePlane": False}
+# OLD
 # These two variables were measured once and then
 # used for subsequent data; see lab notebook on
 # 2024-09-19 "Calibration for Camera Pixels and Linear Stage Steps"
-CAMERA_MM_PER_PIXEL = 0.0370
-STAGE_MM_PER_STEP = 0.00625
-# This might vary experiment to experiment, but it should be noted in the
-# big table of data
-STAGE_STEPS_PER_IMAGE = 20
+oldConfig = {"CAMERA_MM_PER_PIXEL": 0.0370,
+             "STAGE_MM_PER_STEP": 0.00625,
+             "STAGE_STEPS_PER_IMAGE": 20,
+             "motionDirection": 1,
+             "channel": 1,
+             "reversePlane": False}
+
+configKwargs = {"red": redConfig,
+                "green": greenConfig,
+                "old": oldConfig}
 
 def loadImages(path, start=None, end=None, channel=None):
     """
@@ -199,15 +238,17 @@ if __name__ == '__main__':
 
     parser.add_argument('-o', dest='outputPath', type=str, help='Output file path for the data', default=None)
     parser.add_argument('-oe', dest='outputExtension', type=str, help='Extra text to add at the end of the ouput name', default='')
+    parser.add_argument('-ot', dest='outputType', type=str, help='File type to output; can be any combination of [\'npy\', \'pcd\', \'csv\']', default='npy')
     parser.add_argument('-p', dest='processes', type=int, help='Number of cores to use', default=1)
 
-    parser.add_argument('-t', dest='threshold', type=float, help='Temperature in metropolis algorithm.', default=1.)
+    parser.add_argument('-c', dest='config', type=str, help='Configuration name to use for reading in data.', default='green')
+    parser.add_argument('-t', dest='temperature', type=float, help='Temperature in metropolis algorithm.', default=1.)
 
     parser.add_argument('-s', dest='start', type=int, help='Index of image to start with', default=None)
     parser.add_argument('-e', dest='end', type=int, help='Index of image to end with', default=None)
     parser.add_argument('-m', dest='mask', type=str, help='Path to mask to apply to the images', default=None)
     parser.add_argument('--ds', dest='downsample', type=int, help='Factor to downsample scatter points by', default=1)
-    parser.add_argument('--channel', dest='channel', type=int, help='Color channel of image to analyze (0, 1, or 2). For single channel images, this options is irrelevant.', default=1)
+    #parser.add_argument('--channel', dest='channel', type=int, help='Color channel of image to analyze (0, 1, or 2). For single channel images, this options is irrelevant.', default=1)
     parser.add_argument('--clean', dest='clean', action='store_true', help='Include flag to clean the point cloud after generation.', default=False)
 
     args = parser.parse_args()
@@ -243,28 +284,35 @@ if __name__ == '__main__':
     else:
         mask = 1
 
+    # Make sure the config is valid
+    assert args.config.lower() in configKwargs.keys(), f'Invalid configuration name provided: {args.config}'
+    config = configKwargs[args.config.lower()]
+    config["imageSpacing"] = config["STAGE_STEPS_PER_IMAGE"] * config["STAGE_MM_PER_STEP"]
+
     totalFrames = getNumFrames(args.inputPath, args.start, args.end)
 
-    outputFile = Path(args.inputPath).stem + f'_T{args.threshold}' + args.outputExtension
+    outputFile = Path(args.inputPath).stem + f'_T{args.temperature}' + args.outputExtension
 
     # Debug info
     print('\nParameters:')
     print(f'Input data: {args.inputPath}')
     print(f'Output file: {outputFile}\n')
 
-    print(f'Threshold: {args.threshold}')
+    print(f'Temperature: {args.temperature}')
     print(f'Downsample factor: {args.downsample}')
-    print(f'Channel: {args.channel}')
     print(f'Mask: {maskPath}')
     print(f'Start: {args.start}')
     print(f'End: {args.end}')
-    print(f'Clean: {args.clean}')
+    print(f'Clean: {args.clean}\n')
+
+    print(f'Config: {args.config}')
+    for k,v in config.items():
+        print(f'{k}: {v}')
+
     print(f'\nRunning point cloud generation with {totalFrames} images.')
 
     points = []
     lock = Lock()
-
-    imageSpacing = STAGE_STEPS_PER_IMAGE * STAGE_MM_PER_STEP
 
     def processFunc(tup):
         """
@@ -279,14 +327,31 @@ if __name__ == '__main__':
         i, image = tup
 
         if len(image.shape) == 3:
-            image = image[:,:,args.channel]
+            image = image[:,:,config["channel"]]
 
-        #planarPoints = analyzeFrame_MaxBrightness(image, args.threshold, mask)
-        planarPoints = analyzeFrame_Metropolis(image * mask, args.threshold)
+        planarPoints = analyzeFrame_Metropolis(image * mask, args.temperature)
 
+        # DEBUG
         #print(f'Found {len(planarPoints)} points in frame {i}')
-        
-        return [(*(p*CAMERA_MM_PER_PIXEL), imageSpacing*i) for p in planarPoints]
+
+        if len(planarPoints) == 0:
+            return []
+
+        # Now embed the points in 3D
+        threeDimPoints = np.zeros((len(planarPoints), 3))
+        # Get the two indices that aren't the direction of motion
+        nonScanningDims = [i for i in [0,1,2] if i != config["motionDirection"]]
+
+        # Some configs need to reverse the non motion direction order
+        if config["reversePlane"]:
+            nonScanningDims = nonScanningDims[::-1]
+
+        threeDimPoints[:,config["motionDirection"]] = config["imageSpacing"]*i
+        threeDimPoints[:,nonScanningDims[0]] = planarPoints[:,0] * config["CAMERA_MM_PER_PIXEL"]
+        threeDimPoints[:,nonScanningDims[1]] = planarPoints[:,1] * config["CAMERA_MM_PER_PIXEL"]
+       
+        # Have to convert back to list
+        return list(threeDimPoints)
 
     # We can only pass one argument to our process function,
     # so we need to combine our generators for indices and
@@ -294,7 +359,7 @@ if __name__ == '__main__':
     # just use enumerate alone since that gives something not
     # compatible with multiprocessing (no idea why)
     def combinedGenerator():
-        for i, image in enumerate(loadImages(args.inputPath, start=args.start, end=args.end, channel=args.channel)):
+        for i, image in enumerate(loadImages(args.inputPath, start=args.start, end=args.end, channel=config["channel"])):
             yield i, image
 
     with Pool(processes=args.processes) as pool:
@@ -309,36 +374,65 @@ if __name__ == '__main__':
 
         print(f'\nFound {points.shape[0]} points.')
 
+        # Save the uncleaned point clouds in requested format(s)
+        if 'npy' in args.outputType.lower():
+            with open(f'{outputFile}.npy', 'wb') as f:
+                np.save(f, points)
+
+        if 'csv' in args.outputType.lower():
+            np.savetxt(f'{outputFile}.csv', points, delimiter=',')
+
+        if 'pcd' in args.outputType.lower():
+            # Only import this now, since it isn't needed otherwise
+            import open3d as o3d
+
+            pcd = o3d.geometry.PointCloud()
+            pcd.points = o3d.utility.Vector3dVector(points)
+
+            o3d.io.write_point_cloud(f'{outputFile}.pcd', pcd)
+
         if args.clean:
             print(f'Cleaning points...')
            
             # Remove points at the top and bottom of the point cloud
             # since they are likely noise.
 
-            zFrac = 0.03
+            zFrac = 0.02
             print(f'Removing points in bottom {zFrac} of cloud')
-            bottomRemovedPoints = removeBottomPoints(points, zFrac=zFrac)
+            bottomRemovedPoints = removeBottomPoints(points, zFrac=zFrac, axis=config["motionDirection"])
             print(f'Removed {len(points) - len(bottomRemovedPoints)} points.')
 
             zFrac = 0.05
             print(f'Removing points in top {zFrac} of cloud')
-            cleanPoints = removeTopPoints(bottomRemovedPoints, zFrac=zFrac)
+            cleanPoints = removeTopPoints(bottomRemovedPoints, zFrac=zFrac, axis=config["motionDirection"])
             print(f'Removed {len(bottomRemovedPoints) - len(cleanPoints)} points.')
 
             points = cleanPoints
 
             # Now, correct for the finite beam width.
             # The parameters for this were just chosen empirically
-            repeats = 0
+            repeats = 5
             latticeSize = 300
-            p = 4
+            p = 10
 
-            print(f'Performing single dimension contraction with parameters:\nRepeats: {repeats}\nLattice Size: {latticeSize}\nStrength: {p}')
-
+            print(f'\nPerforming single dimension contraction with parameters:\nRepeats: {repeats}\nLattice Size: {latticeSize}\nStrength: {p}')
+            
             for _ in range(repeats):
-                points = contractPointsAlongDimension(points, 2, latticeSize=latticeSize, p=p)
+                points = contractPointsAlongDimension(points, config["motionDirection"], latticeSize=latticeSize, p=p)
 
-        np.savetxt(f'{outputFile}.csv', points, delimiter=',')
+            # Save the cleaned point clouds in requested format(s)
+            if 'npy' in args.outputType.lower():
+                with open(f'{outputFile}_clean.npy', 'wb') as f:
+                    np.save(f, points)
 
-        with open(f'{outputFile}.npy', 'wb') as f:
-            np.save(f, points)
+            if 'csv' in args.outputType.lower():
+                np.savetxt(f'{outputFile}_clean.csv', points, delimiter=',')
+
+            if 'pcd' in args.outputType.lower():
+                # Only import this now, since it isn't needed otherwise
+                import open3d as o3d
+
+                pcd = o3d.geometry.PointCloud()
+                pcd.points = o3d.utility.Vector3dVector(points)
+
+                o3d.io.write_point_cloud(f'{outputFile}_clean.pcd', pcd)
