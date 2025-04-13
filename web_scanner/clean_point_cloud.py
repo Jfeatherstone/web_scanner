@@ -7,6 +7,8 @@ from scipy.spatial import KDTree
 from pepe.utils import courseGrainField
 
 import robust_laplacian
+from scipy import sparse
+import scipy.sparse.linalg as sla
 
 
 def removeBottomPoints(points, zFrac=0.03, axis=-1, debug=False):

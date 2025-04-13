@@ -1,7 +1,9 @@
 import numpy as np
 import matplotlib.pyplot as plt
+import matplotlib as mpl
 
 import open3d as o3d
+import colour
 
 from PIL import Image
 import cv2
@@ -35,25 +37,98 @@ def generateMovie(images, outputFile='output.mp4', fps=30, progressBar=False):
 
     video.release()
 
-def visualizePointCloud(points, c=None):
+def visualizePointClouds(points, color=None):
     """
+    Visualize point cloud(s).
+
+    If 3D, uses Open3D, if 2D, uses MPL.
+
+    Parameters
+    ----------
+    points : list of numpy.ndarray[N,d]
+        The list of point clouds to show.
+
+    color : [str, list of str]
+        The color to show the point clouds in. Can provide a
+        separate value for each point cloud, or the same for
+        all. By default, will use matplotlib's tableau colors.
     """
-    d = np.shape(points)[-1]
+    numPointClouds = len(points)
+    d = np.shape(points[0])[-1]
+
+    colorArr = None
+
+    if type(color) is str:
+        colorArr = [color]*numPointClouds
+    elif hasattr(color, '__iter__') and len(color) == numPointClouds:
+        colorArr = color
+    else:
+        colorArr = list(mpl.colors.TABLEAU_COLORS.values())
+
+    # For 2D, use mpl
+    if d == 2:
+        for i in range(numPointClouds):
+            plt.scatter(*points[i].T, c=colorArr[i%len(colorArr)])
+        plt.show()
+        return
 
     # For 3D, use open3d, since it is much faster and more
     # user friendly than mpl
     if d == 3:
-        pointCloud = o3d.geometry.PointCloud()
-        pointCloud.points = o3d.utility.Vector3dVector(points)
+        # Create Open3D point cloud objects
+        pointCloudArr = []
+        for i in range(numPointClouds):
+            pcd = o3d.geometry.PointCloud()
+            pcd.points = o3d.utility.Vector3dVector(points[i])
+            pcd.paint_uniform_color(colour.Color(colorArr[i % len(colorArr)]).rgb)
 
-        #axis = o3d.geometry.TriangleMesh.create_coordinate_frame(size=3, origin=pointCloud.get_center())
+            pointCloudArr.append(pcd)
 
-        o3d.visualization.draw_geometries([pointCloud])
+        global currentGeometry, allVisible
+        currentGeometry = 0
+        allVisible = False
 
-    # For 2D, use mpl
-    elif d == 2:
-        plt.scatter(*points.T)
-        plt.show()
+        def cycleGeometryLeft(vis):
+            """
+            """
+            global currentGeometry, allVisible
+            if not allVisible:
+                vis.remove_geometry(pointCloudArr[currentGeometry], False)
+                currentGeometry = (currentGeometry - 1) % len(pointCloudArr)
+                vis.add_geometry(pointCloudArr[currentGeometry], False)
+
+        def cycleGeometryRight(vis):
+            """
+            """
+            global currentGeometry, allVisible
+            if not allVisible:
+                vis.remove_geometry(pointCloudArr[currentGeometry], False)
+                currentGeometry = (currentGeometry + 1) % len(pointCloudArr)
+                vis.add_geometry(pointCloudArr[currentGeometry], False)
+
+        def toggleAllGeometries(vis):
+            """
+            """
+            global currentGeometry, allVisible
+            if allVisible:
+                for g in pointCloudArr:
+                    vis.remove_geometry(g, False)
+                vis.add_geometry(pointCloudArr[currentGeometry], False)
+            else:
+                for g in pointCloudArr:
+                    vis.remove_geometry(g, False)
+                for g in pointCloudArr:
+                    vis.add_geometry(g, False)
+
+            allVisible = not allVisible
+
+        keyCallbacks = {}
+        if numPointClouds > 1:
+            keyCallbacks[ord("A")] = cycleGeometryLeft
+            keyCallbacks[ord("D")] = cycleGeometryRight
+            keyCallbacks[ord("W")] = toggleAllGeometries
+
+        o3d.visualization.draw_geometries_with_key_callbacks([pointCloudArr[0]], keyCallbacks)
 
 def visualizeGumfootedThreads(points, traps):
     """

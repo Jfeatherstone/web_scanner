@@ -411,8 +411,8 @@ if __name__ == '__main__':
 
             # Now, correct for the finite beam width.
             # The parameters for this were just chosen empirically
-            repeats = 5
-            latticeSize = 300
+            repeats = 8
+            latticeSize = 600
             p = 10
 
             print(f'\nPerforming single dimension contraction with parameters:\nRepeats: {repeats}\nLattice Size: {latticeSize}\nStrength: {p}')
