@@ -164,7 +164,7 @@ def contractPoints(points,
             # Arbitrary cutoff, but we can't have too low a value otherwise
             # we will get an error calculating the laplacian
             if len(boxPoints) < 50:
-                contractedPoints = np.append(contractedPoints, boxPoints)
+                contractedPoints = np.append(contractedPoints, boxPoints, axis=0)
                 continue
 
             boxPointsContracted =  contractPoints(boxPoints, referencePoints, pointMasses,
@@ -172,7 +172,7 @@ def contractPoints(points,
                                                   iterations, axisWeights, tetherDistance, tetherPoints,
                                                   False, None, debug)
 
-            contractedPoints = np.append(contractedPoints, boxPointsContracted)
+            contractedPoints = np.append(contractedPoints, boxPointsContracted, axis=0)
 
         # TODO: probably a good idea to try and mend the seems
         # between boxes a bit, but not sure a good way to do that
