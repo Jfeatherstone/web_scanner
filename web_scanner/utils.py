@@ -78,6 +78,7 @@ def visualizePointClouds(points, color=None):
         # Create Open3D point cloud objects
         pointCloudArr = []
         for i in range(numPointClouds):
+            assert len(np.shape(points[i])) == 2, f'Invalid point cloud passed at index {i} with shape: {np.shape(points[i])}'
             pcd = o3d.geometry.PointCloud()
             pcd.points = o3d.utility.Vector3dVector(points[i])
             pcd.paint_uniform_color(colour.Color(colorArr[i % len(colorArr)]).rgb)

@@ -146,6 +146,12 @@ def processRawImage(args):
     """
     rawImagePath, convertedImagePath, force = args
 
+    # Yuliya's change
+    # Skip hidden files
+    if os.path.basename(rawImagePath).startswith('.'):
+        print(f"Skipping hidden file: {rawImagePath}")
+        return
+
     # Skip if the file already exists
     if os.path.exists(convertedImagePath) and not force:
         return

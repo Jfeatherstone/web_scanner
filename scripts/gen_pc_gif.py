@@ -67,7 +67,7 @@ if __name__ == '__main__':
     pcd = o3d.geometry.PointCloud()
     # Reorder the dimensions, so that way the data is rightside-up
     # If you use this for different data, you might want to change this
-    pcd.points = o3d.utility.Vector3dVector(rawData[:,[0,2,1]])
+    pcd.points = o3d.utility.Vector3dVector(rawData[:,[0,1,2]])
     # Make points black
     pcd.paint_uniform_color((0, 0, 0))
 
