@@ -45,10 +45,10 @@ IMAGE_EXTENSIONS = ['jpg', 'png', 'tif']
 # rawpy.postprocess() function, chosen manually.
 DEFAULT_RAWPY_PARAMS = {'use_camera_wb': False,
                         'use_auto_wb': False,
-                        'user_black': 0,
+                        'user_black': 20,
                         'no_auto_bright': True,
                         'highlight_mode': 1,
-                        'exp_shift': 5}
+                        'exp_shift': 4}
 
 # Explanation of parameters:
 # See the lab notebook post "Converting from Raw Image Types" for more info.
@@ -61,10 +61,12 @@ DEFAULT_RAWPY_PARAMS = {'use_camera_wb': False,
 # use_auto_wb = False
 #   Same as above.
 #
-# user_black = 75
-#   We set a moderately high black level (pixels under this value are set
-#   to zero) since we only care about the brightest parts of the image.
-#   Mostly this helps with image compression, but also reduces noise.
+# user_black = 20
+#   We set a pretty low black level (pixels under this value are set
+#   to zero) since we don't want to remove too much information in this
+#   early stage; most of that removal and selection will happen in the
+#   analyze stage. Mostly this helps with image compression, but also
+#   reduces noise a little bit.
 #
 # no_auto_bright = True
 #   Since most of our image is black, rawpy will try to brighten it up,
@@ -75,8 +77,8 @@ DEFAULT_RAWPY_PARAMS = {'use_camera_wb': False,
 #   I think rawpy has some highlighting operation they do by default,
 #   which we don't want here (1 is the code for ignore).
 #
-# exp_shift = 2
-#   Do a little bit of highlighting. Note that this only works nicely if
+# exp_shift = 4
+#   Do a little bit of highlighting. Note that this works best if
 #   your black level is high enough to ward off noise.
 
 
