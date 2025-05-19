@@ -1,9 +1,9 @@
 #!/bin/bash
 
 #SBATCH -p compute
-#SBATCH -t 01:00:00
+#SBATCH -t 02:00:00
 #SBATCH -c 32
-#SBATCH --mem=64G
+#SBATCH --mem=128G
 #SBATCH --job-name=AnalyzeScan
 #SBATCH --mail-type ALL
 #SBATCH --mail-user jack.featherstone@oist.jp

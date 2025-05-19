@@ -65,7 +65,7 @@ import cv2
 import os
 from pathlib import Path
 from PIL import Image
-from tqdm import tqdm
+import tqdm
 
 from scipy.spatial import KDTree
 
@@ -82,7 +82,7 @@ from multiprocessing.sharedctypes import Array
 import sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from web_scanner import analyzeFrame_MaxBrightness, analyzeFrame_Metropolis, analyzeFrame_MetropolisLin
+from web_scanner import analyzeFrame_Metropolis, analyzeFrame_MetropolisLin, analyzeFrame_Sigmoid
 from web_scanner import removeBottomPoints, removeTopPoints, contractPointsAlongDimension
 
 # When providing an input path, we can either specify a video
@@ -185,7 +185,7 @@ def loadImages(path, start=None, end=None, channel=None):
         # If we have a directory, we take every file that is an image
         possibleImagePaths = np.sort([os.path.join(path, f) for f in os.listdir(path) if f[-3:].lower() in IMAGE_EXTENSIONS and f != DEFAULT_MASK_NAME])
 
-        for f in tqdm(possibleImagePaths[start:end]):
+        for f in possibleImagePaths[start:end]:
             # We put a try here just in case an image is corrupted
             # so it doesn't break the rest of the analysis
             try:
@@ -297,6 +297,7 @@ if __name__ == '__main__':
     print('\nParameters:')
     print(f'Input data: {args.inputPath}')
     print(f'Output file: {outputFile}\n')
+    print(f'Processes: {args.processes}\n')
 
     print(f'Temperature: {args.temperature}')
     print(f'Downsample factor: {args.downsample}')
@@ -322,7 +323,7 @@ if __name__ == '__main__':
             A tuple containing the index of the current frame, and
             the frame itself.
 
-            Needs to be structued this was to work with parallelization scheme.
+            Needs to be structued this way to work with parallelization scheme.
         """
         i, image = tup
 
@@ -364,9 +365,19 @@ if __name__ == '__main__':
 
     with Pool(processes=args.processes) as pool:
 
+        # We use a tqdm object so we can easily set the description
+        progressBar = tqdm.tqdm()
+
         for res in pool.imap_unordered(processFunc, combinedGenerator()):
             lock.acquire()
+
+            # Add the new points
             points += res
+
+            # Update the progress bar
+            progressBar.update(1)
+            progressBar.set_description(f'Total points: {len(points)}')
+
             lock.release()
 
         # Downsample

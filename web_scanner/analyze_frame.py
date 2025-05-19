@@ -188,10 +188,8 @@ def analyzeFrame_Metropolis(image, t=1):
     # give the same answer, but apparently only the
     # first one works...
     # Add some tiny epsilon to avoid divide by zero errors
-    # (the epsilon actually doesn't need to be that tiny
-    # since it is in the exponential)
-    probabilities = 1/np.exp((255/(image + 1)) / t)
-    #probabilities = np.exp(-image/255/t)
+    eps = 1e-6
+    probabilities = 1/(np.exp((255/(image + 1)) / t) + eps)
 
     randomValues = np.random.uniform(0, 1, size=probabilities.shape)
     return np.array(np.where((1 - np.isnan(probabilities)) & (randomValues < probabilities))).T
@@ -232,3 +230,51 @@ def analyzeFrame_MetropolisLin(image, t=1):
 
     randomValues = np.random.uniform(0, 1, size=probabilities.shape)
     return np.array(np.where((1 - np.isnan(probabilities)) & (randomValues < probabilities))).T
+
+
+def analyzeFrame_Sigmoid(image, t=1, mu=200):
+    """
+    Method called on each (single channel) frame to find the points in that
+    image that are of interest.
+
+    Probablistic selection of pixels, using the intensity
+    of a pixel to compute a probability of selection, similar
+    to how spin flips are chosen in an Ising model.
+
+    Mathematical form of the probability functional is a sigmoid.
+
+    Parameters
+    ----------
+    image : numpy.ndarray[H,W]
+        Single channel image to analyzed. Should be normalized
+        between [0, 255]. Likely will not work if the image is
+        normalized between [0, 1].
+
+    t : float
+        Threshold for the probabilistic selection, similar to
+        temperature in the Ising model. ie. probability of selection
+        is calculatd as:
+            ~ 1 / (1 + exp(- (I(x,y) - mu) * t))
+
+    mu : float
+        Median value of the intensity values in the sigmoid function,
+        ie. probability of selection is calculatd as:
+            ~ 1 / (1 + exp(- (I(x,y) - mu) * t))
+
+    Returns
+    -------
+    points : numpy.ndarray[N,2]
+        Array of N points identified in the image to be important.
+
+    """
+    # Sigmoid function
+    # I scale the parameter t by a factor of 100 since it
+    # makes the range of reasonable t values ~[0.1 - 10].
+    probabilities = 1 / (1 + np.exp(-(image - mu) * t/100))
+
+    # Choose a random value for each point, and see if it is greater
+    # than the probability based on the intensity. If it is greater,
+    # that point is included.
+    randomValues = np.random.uniform(0, 1, size=probabilities.shape)
+    return np.array(np.where((1 - np.isnan(probabilities)) & (randomValues < probabilities))).T
+
