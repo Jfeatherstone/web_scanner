@@ -75,7 +75,7 @@ if __name__ == '__main__':
     # look reasonable. Feel free to change parameters below the first
     # line as needed.
     animateGeometries([pcd], outputPath, endAutomatically=True,
-                      rotationSpeed=6, maxFrames=300, zoom=0.5,
-                      crop=False, pointSize=3, outputFormat='mp4')
+                      rotationSpeed=6, maxFrames=300, zoom=0.9,
+                      crop=True, pointSize=1, outputFormat='mp4')
 
     print(f'Saved as {outputPath}\n') 

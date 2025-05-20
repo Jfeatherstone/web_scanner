@@ -8,6 +8,119 @@ import colour
 from PIL import Image
 import cv2
 
+
+def loadPointCloud(path, clean=True, intensity=False, metadata=False, downsample=1):
+    """
+    Load a point cloud; supports csv, npy, pcd, or h5 formats.
+
+    Parameters
+    ----------
+    path : str
+        The path to the point cloud file.
+
+    clean : bool
+        Whether to return the raw points, or the cleaned version (only if
+        they are available). Since raw and clean points are stored
+        separately in all formats except h5, this option is only
+        relevant for h5 files.
+
+    intensity : bool
+        Whether to return the intensity values of the images for each
+        point alongside the coordinates.
+
+        Only has an effect if the filetype is h5 (other file types don't
+        store this information).
+
+        If metadata is also returned, this value will come first, eg.
+
+            points, intensity, metadata = loadPointCloud(...)
+
+    metadata : bool
+        Whether to return the metadata information alongside the points.
+
+        Only has an effect if the filetype is h5 (other file types don't
+        store this information).
+
+        If intensity is also returned, this value will come second, eg.
+
+            points, intensity, metadata = loadPointCloud(...)
+
+    downsample : int
+        The integer factor by which to downsample the data (1 for no
+        downsampling).
+
+    Returns
+    -------
+
+    points : numpy.ndarray[N,2]
+
+    intensity : numpy.ndarray[N], optional
+
+    metadata : dict, optional
+
+    """
+    extension = path.split('.')[-1].lower()
+
+    # Load the data
+    if extension == 'csv':
+        rawData = np.genfromtxt(data, delimiter=',')
+        return rawData
+
+    elif extension == 'npy':
+        with open(data, 'rb') as f:
+            rawData = np.load(f)
+
+    elif extension == 'pcd':
+        rawData = np.asarray(o3d.io.read_point_cloud(args.inputPath).points)
+
+    elif extension == 'h5':
+        import h5py
+        with h5py.File(path) as f:
+
+            groupName = 'clean' if (clean and 'clean' in f.keys()) else 'raw'
+            rawData = f[f'{groupName}/points'][:]
+
+            if intensity:
+                intensityData = f[f'{groupName}/intensity'][:]
+
+            if metadata:
+                metadata = dict(f[f'{groupName}/points'].attrs)
+
+    else:
+        raise Exception(f'Unsupported filetype given: {extension}')
+
+    # Downsample if necessary
+    # This is different only for h5 files since they may have the intensity
+    # values too
+    if downsample > 1:
+        order = np.arange(rawData.shape[0])
+        np.random.shuffle(order)
+
+        if extension == 'h5':
+            rawData = rawData[order][::downsample]
+
+            if intensity:
+                intensityData = intensityData[order][::downsample]
+
+        else:
+            rawData = rawData[order][::downsample]
+
+    # Now return things
+    if extension == 'h5':
+        returnList = [rawData]
+
+        if intensity:
+            returnList += [intensityData]
+
+        if metadata:
+            returnList += [metadata]
+
+        return returnList[0] if len(returnList) == 1 else returnList
+
+    else:
+        return rawData
+
+
 def generateMovie(images, outputFile='output.mp4', fps=30, progressBar=False):
     """
     Parameters
