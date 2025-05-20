@@ -328,10 +328,6 @@ if __name__ == '__main__':
 
     print(f'\nRunning point cloud generation with {totalFrames} images.')
 
-    # Empty array we will append to
-    pointsArr = np.zeros((0,3))
-    brightnessArr = np.zeros(0)
-
     lock = Lock()
 
     def processFunc(tup):
@@ -388,6 +384,15 @@ if __name__ == '__main__':
         for i, image in enumerate(loadImages(args.inputPath, start=args.start, end=args.end, channel=config["channel"])):
             yield i, image
 
+
+    # Empty array we will append to
+    # Note that storing this as an array and using
+    # numpy.concatenate (or append) is terribly inefficient
+    # as it requires copying the data many times. It is instead better
+    # to keep it as a list and then convert to a numpy array afterwards.
+    pointsList = []
+    brightnessList = []
+
     with Pool(processes=args.processes) as pool:
 
         # We use a tqdm object so we can easily set the description
@@ -401,23 +406,24 @@ if __name__ == '__main__':
             lock.acquire()
 
             # Add the new points
-            pointsArr = np.append(pointsArr, newPoints, axis=0)
+            pointsList += list(newPoints)
 
             # Add the new brightness values
-            brightnessArr = np.append(brightnessArr, newBrightness, axis=0)
+            brightnessList += list(newBrightness)
 
             # Update the progress bar
             progressBar.update(1)
-            progressBar.set_description(f'Total points: {len(pointsArr)}')
+            progressBar.set_description(f'Total points: {len(pointsList)}')
 
             lock.release()
 
         # Cleanup the progress bar
         progressBar.close()
+        print('')
 
-        # Downsample
-        pointsArr = pointsArr.astype(np.float32)[::args.downsample]
-        brightnessArr = brightnessArr[::args.downsample]
+        # Downsample and convert to arrays
+        pointsArr = np.array(pointsList, dtype=np.float32)[::args.downsample]
+        brightnessArr = np.array(brightnessList, dtype=np.uint8)[::args.downsample]
 
         print(f'\nFound {pointsArr.shape[0]} points.')
 
@@ -496,7 +502,7 @@ if __name__ == '__main__':
 
             # Now, correct for the finite beam width.
             # The parameters for this were just chosen empirically
-            repeats = 2
+            repeats = 0
             latticeSize = 600
             p = 5
 
