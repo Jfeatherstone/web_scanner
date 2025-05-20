@@ -66,6 +66,7 @@ import os
 from pathlib import Path
 from PIL import Image
 import tqdm
+import h5py
 
 from scipy.spatial import KDTree
 
@@ -82,7 +83,6 @@ from multiprocessing.sharedctypes import Array
 import sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from web_scanner import analyzeFrame_Metropolis, analyzeFrame_MetropolisLin, analyzeFrame_Sigmoid
 from web_scanner import removeBottomPoints, removeTopPoints, contractPointsAlongDimension
 
 # When providing an input path, we can either specify a video
@@ -132,6 +132,20 @@ oldConfig = {"CAMERA_MM_PER_PIXEL": 0.0370,
 configKwargs = {"red": redConfig,
                 "green": greenConfig,
                 "old": oldConfig}
+
+#############################################
+# Other options
+# Note that the way that this function is called means that
+# some of the older analyzeFrame methods no longer work. The list of
+# working ones is:
+# - analyzeFrame_Metropolis
+# - analyzeFrame_MetropolisLin
+# - analyzeFrame_Sigmoid
+from web_scanner import analyzeFrame_Metropolis, analyzeFrame_MetropolisLin, analyzeFrame_Sigmoid
+analyzeMethod = analyzeFrame_Metropolis
+
+#############################################
+
 
 def loadImages(path, start=None, end=None, channel=None):
     """
@@ -207,7 +221,7 @@ def getNumFrames(path, start=None, end=None):
     Returns the number of images to be loaded.
 
     Since the images are loaded via a generator, we cannot
-    efficiently read how many total images there are directory
+    efficiently read how many total images there are directly
     from the generator object.
 
     Parameters
@@ -238,17 +252,17 @@ if __name__ == '__main__':
 
     parser.add_argument('-o', dest='outputPath', type=str, help='Output file path for the data', default=None)
     parser.add_argument('-oe', dest='outputExtension', type=str, help='Extra text to add at the end of the ouput name', default='')
-    parser.add_argument('-ot', dest='outputType', type=str, help='File type to output; can be any combination of [\'npy\', \'pcd\', \'csv\']', default='npy')
+    parser.add_argument('-ot', dest='outputType', type=str, help='File type to output; can be any combination of [\'npy\', \'pcd\', \'csv\', \'h5\']', default='h5')
     parser.add_argument('-p', dest='processes', type=int, help='Number of cores to use', default=1)
 
     parser.add_argument('-c', dest='config', type=str, help='Configuration name to use for reading in data.', default='green')
-    parser.add_argument('-t', dest='temperature', type=float, help='Temperature in metropolis algorithm.', default=1.)
+    parser.add_argument('-t', dest='temperature', type=float, help='Temperature in analysis algorithm.', default=1.)
+    parser.add_argument('-m', dest='mu', type=float, help='Offset value in analysis algorithm.', default=255)
 
     parser.add_argument('-s', dest='start', type=int, help='Index of image to start with', default=None)
     parser.add_argument('-e', dest='end', type=int, help='Index of image to end with', default=None)
-    parser.add_argument('-m', dest='mask', type=str, help='Path to mask to apply to the images', default=None)
+    parser.add_argument('--mask', dest='mask', type=str, help='Path to mask to apply to the images', default=None)
     parser.add_argument('--ds', dest='downsample', type=int, help='Factor to downsample scatter points by', default=1)
-    #parser.add_argument('--channel', dest='channel', type=int, help='Color channel of image to analyze (0, 1, or 2). For single channel images, this options is irrelevant.', default=1)
     parser.add_argument('--clean', dest='clean', action='store_true', help='Include flag to clean the point cloud after generation.', default=False)
 
     args = parser.parse_args()
@@ -296,10 +310,12 @@ if __name__ == '__main__':
     # Debug info
     print('\nParameters:')
     print(f'Input data: {args.inputPath}')
-    print(f'Output file: {outputFile}\n')
+    print(f'Output file: {outputFile}')
     print(f'Processes: {args.processes}\n')
 
     print(f'Temperature: {args.temperature}')
+    print(f'Mu : {args.mu}\n')
+
     print(f'Downsample factor: {args.downsample}')
     print(f'Mask: {maskPath}')
     print(f'Start: {args.start}')
@@ -312,7 +328,10 @@ if __name__ == '__main__':
 
     print(f'\nRunning point cloud generation with {totalFrames} images.')
 
-    points = []
+    # Empty array we will append to
+    pointsArr = np.zeros((0,3))
+    brightnessArr = np.zeros(0)
+
     lock = Lock()
 
     def processFunc(tup):
@@ -323,20 +342,26 @@ if __name__ == '__main__':
             A tuple containing the index of the current frame, and
             the frame itself.
 
-            Needs to be structued this way to work with parallelization scheme.
+            Needs to be structured this way to work with parallelization scheme.
         """
         i, image = tup
 
         if len(image.shape) == 3:
             image = image[:,:,config["channel"]]
 
-        planarPoints = analyzeFrame_Metropolis(image * mask, args.temperature)
+        # This analyzeMethod is set towards the top of the file
+        # planarPoints has shape (N, 2)
+        planarPoints = np.array(analyzeMethod(image * mask, args.temperature, args.mu), dtype=np.int64)
+
+        # Now get the brightness values at each point
+        brightnessArr = image[planarPoints[:,0], planarPoints[:,1]]
 
         # DEBUG
         #print(f'Found {len(planarPoints)} points in frame {i}')
 
         if len(planarPoints) == 0:
-            return []
+            # Empty arrays for both points and brightness
+            return np.zeros((0,3)), np.zeros(0)
 
         # Now embed the points in 3D
         threeDimPoints = np.zeros((len(planarPoints), 3))
@@ -352,7 +377,7 @@ if __name__ == '__main__':
         threeDimPoints[:,nonScanningDims[1]] = planarPoints[:,1] * config["CAMERA_MM_PER_PIXEL"]
        
         # Have to convert back to list
-        return list(threeDimPoints)
+        return threeDimPoints, brightnessArr
 
     # We can only pass one argument to our process function,
     # so we need to combine our generators for indices and
@@ -366,84 +391,154 @@ if __name__ == '__main__':
     with Pool(processes=args.processes) as pool:
 
         # We use a tqdm object so we can easily set the description
-        progressBar = tqdm.tqdm()
+        progressBar = tqdm.tqdm(total=totalFrames)
 
         for res in pool.imap_unordered(processFunc, combinedGenerator()):
+
+            # Unpack
+            newPoints, newBrightness = res
+
             lock.acquire()
 
             # Add the new points
-            points += res
+            pointsArr = np.append(pointsArr, newPoints, axis=0)
+
+            # Add the new brightness values
+            brightnessArr = np.append(brightnessArr, newBrightness, axis=0)
 
             # Update the progress bar
             progressBar.update(1)
-            progressBar.set_description(f'Total points: {len(points)}')
+            progressBar.set_description(f'Total points: {len(pointsArr)}')
 
             lock.release()
 
-        # Downsample
-        points = np.array(points, dtype=np.float32)[::args.downsample]
+        # Cleanup the progress bar
+        progressBar.close()
 
-        print(f'\nFound {points.shape[0]} points.')
+        # Downsample
+        pointsArr = pointsArr.astype(np.float32)[::args.downsample]
+        brightnessArr = brightnessArr[::args.downsample]
+
+        print(f'\nFound {pointsArr.shape[0]} points.')
 
         # Save the uncleaned point clouds in requested format(s)
+        # Note that brightness/intensity data will only be saved if
+        # using h5 format
+
         if 'npy' in args.outputType.lower():
             with open(f'{outputFile}.npy', 'wb') as f:
-                np.save(f, points)
+                np.save(f, pointsArr)
+
+            print(f'Saved points to file: {outputFile}.npy')
 
         if 'csv' in args.outputType.lower():
-            np.savetxt(f'{outputFile}.csv', points, delimiter=',')
+            np.savetxt(f'{outputFile}.csv', pointsArr, delimiter=',')
+            print(f'Saved points to file: {outputFile}.csv')
 
         if 'pcd' in args.outputType.lower():
             # Only import this now, since it isn't needed otherwise
             import open3d as o3d
 
             pcd = o3d.geometry.PointCloud()
-            pcd.points = o3d.utility.Vector3dVector(points)
+            pcd.points = o3d.utility.Vector3dVector(pointsArr)
 
             o3d.io.write_point_cloud(f'{outputFile}.pcd', pcd)
 
+            print(f'Saved points to file: {outputFile}.pcd')
+
+        # h5 files are a little more complicated since we want to include
+        # lots of metadata and things
+        if 'h5' in args.outputType.lower():
+            with h5py.File(f'{outputFile}.h5', 'w') as f:
+                # The points as their own dataset
+                ds = f.create_dataset('raw/points', data=pointsArr)
+
+                metadata = {}
+                metadata["analyze_method"] = str(analyzeMethod)
+                metadata["temperature"] = args.temperature
+                metadata["offset"] = args.mu
+                
+                ds.attrs.update(metadata)
+                ds.attrs.update(config)
+
+                # Also save the intensity data
+                ds = f.create_dataset('raw/intensity', data=brightnessArr)
+
+            print(f'Saved points to file: {outputFile}.h5')
+
+        # Now clean up the point cloud as requested
         if args.clean:
             print(f'Cleaning points...')
            
             # Remove points at the top and bottom of the point cloud
-            # since they are likely noise.
+            # since they are likely noise. 
+            # We have to do this by indices so we can also remove those
+            # values from the brightness array
 
-            zFrac = 0.02
-            print(f'Removing points in bottom {zFrac} of cloud')
-            bottomRemovedPoints = removeBottomPoints(points, zFrac=zFrac, axis=config["motionDirection"])
-            print(f'Removed {len(points) - len(bottomRemovedPoints)} points.')
+            # The axis to look at the top and bottom of
+            axis = config["motionDirection"]
+            zBottomFrac = 0.02
+            zTopFrac = 0.05
 
-            zFrac = 0.05
-            print(f'Removing points in top {zFrac} of cloud')
-            cleanPoints = removeTopPoints(bottomRemovedPoints, zFrac=zFrac, axis=config["motionDirection"])
-            print(f'Removed {len(bottomRemovedPoints) - len(cleanPoints)} points.')
+            bottomIndices = np.where(pointsArr[:,axis] - np.min(pointsArr[:,axis]) <= (np.max(pointsArr[:,axis]) - np.min(pointsArr[:,axis]))*zBottomFrac)[0]
+            topIndices = np.where(pointsArr[:,axis] - np.min(pointsArr[:,axis]) >= (np.max(pointsArr[:,axis]) - np.min(pointsArr[:,axis]))*zTopFrac)[0]
 
-            points = cleanPoints
+            removalIndices = np.concatenate((bottomIndices, topIndices))
+
+            # Now get the indices that aren't going to be removed.
+            keepIndices = [i for i in range(len(pointsArr)) if i not in removalIndices]
+
+            print(f'Removed {len(bottomIndices)} points in bottom {zBottomFrac} of cloud')
+            print(f'Removed {len(topIndices)} points in top {zTopFrac} of cloud')
+
+            pointsArr = pointsArr[keepIndices]
+            brightnessArr = brightnessArr[keepIndices]
 
             # Now, correct for the finite beam width.
             # The parameters for this were just chosen empirically
-            repeats = 8
+            repeats = 2
             latticeSize = 600
-            p = 10
+            p = 5
 
             print(f'\nPerforming single dimension contraction with parameters:\nRepeats: {repeats}\nLattice Size: {latticeSize}\nStrength: {p}')
             
             for _ in range(repeats):
-                points = contractPointsAlongDimension(points, config["motionDirection"], latticeSize=latticeSize, p=p)
+                pointsArr = contractPointsAlongDimension(pointsArr, config["motionDirection"], latticeSize=latticeSize, p=p)
 
             # Save the cleaned point clouds in requested format(s)
             if 'npy' in args.outputType.lower():
                 with open(f'{outputFile}_clean.npy', 'wb') as f:
-                    np.save(f, points)
+                    np.save(f, pointsArr)
 
             if 'csv' in args.outputType.lower():
-                np.savetxt(f'{outputFile}_clean.csv', points, delimiter=',')
+                np.savetxt(f'{outputFile}_clean.csv', pointsArr, delimiter=',')
 
             if 'pcd' in args.outputType.lower():
                 # Only import this now, since it isn't needed otherwise
                 import open3d as o3d
 
                 pcd = o3d.geometry.PointCloud()
-                pcd.points = o3d.utility.Vector3dVector(points)
+                pcd.points = o3d.utility.Vector3dVector(pointsArr)
 
                 o3d.io.write_point_cloud(f'{outputFile}_clean.pcd', pcd)
+
+            # For h5, we actually use the same file, but just add the
+            # cleaned points alongside the others
+            if 'h5' in args.outputType.lower():
+                with h5py.File(f'{outputFile}.h5', 'a') as f:
+                    # The points as their own dataset
+                    ds = f.create_dataset('clean/points', data=pointsArr)
+
+                    # Copy over metadata from old points
+                    ds.attrs.update(dict(f["raw/points"].attrs))
+
+                    # Add new metadata from cleaning process
+                    ds.attrs["lower_bound_frac"] = zBottomFrac
+                    ds.attrs["upper_bound_frac"] = zTopFrac
+                    ds.attrs["contraction"] = repeats > 0
+                    ds.attrs["contraction_repeats"] = repeats
+                    ds.attrs["contraction_lattice"] = latticeSize
+                    ds.attrs["contraction_strength"] = p
+
+                    # Also save the intensity data
+                    ds = f.create_dataset('clean/intensity', data=brightnessArr)

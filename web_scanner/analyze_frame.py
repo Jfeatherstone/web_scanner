@@ -157,7 +157,7 @@ def analyzeFrame_G2Cluster(image, g2Threshold=100, clusterLength=0.001, minimumW
     return centers[np.where(weights > minimumWeight)]
 
 
-def analyzeFrame_Metropolis(image, t=1):
+def analyzeFrame_Metropolis(image, t=1, mu=255):
     """
     Method called on each (single channel) frame to find the points in that
     image that are of interest.
@@ -177,25 +177,29 @@ def analyzeFrame_Metropolis(image, t=1):
         Threshold for the probabilistic selection, equivalent to
         temperature in the Ising model. ie. probability of selection
         is calculatd as:
-            ~ exp(I(x,y)/(255*t))
+            ~ exp(mu / (I(x,y) * t))
+
+    mu : float
+        Offset value of the intensity values in the threshold function,
+        ie. probability of selection is calculatd as:
+            ~ exp(mu / (I(x,y) * t))
 
     Returns
     -------
     points : numpy.ndarray[N,2]
         Array of N points identified in the image to be important.
     """
-    # I cannot fathom why these two lines don't
-    # give the same answer, but apparently only the
-    # first one works...
-    # Add some tiny epsilon to avoid divide by zero errors
-    eps = 1e-6
-    probabilities = 1/(np.exp((255/(image + 1)) / t) + eps)
+    # We get a floating point issue (divide by zero error) if we
+    # don't cast our image to a non-int type.
+    # The +1 acts as an epsilon, but it doesn't need to be that
+    # small since we are in the exponential.
+    probabilities = np.exp(-(mu / (image.astype(np.float64) + 1)) / t)
 
     randomValues = np.random.uniform(0, 1, size=probabilities.shape)
-    return np.array(np.where((1 - np.isnan(probabilities)) & (randomValues < probabilities))).T
+    return np.array(np.where(~np.isnan(probabilities) & (randomValues < probabilities))).T
 
 
-def analyzeFrame_MetropolisLin(image, t=1):
+def analyzeFrame_MetropolisLin(image, t=1, mu=255):
     """
     Method called on each (single channel) frame to find the points in that
     image that are of interest.
@@ -215,7 +219,12 @@ def analyzeFrame_MetropolisLin(image, t=1):
         Threshold for the probabilistic selection, equivalent to
         temperature in the Ising model. ie. probability of selection
         is calculatd as:
-            ~ exp(I(x,y)/(255*t))
+            ~ exp(I(x,y)/(mu*t))
+
+    mu : float
+        Offset value of the intensity values in the threshold function,
+        ie. probability of selection is calculatd as:
+            ~ exp(I(x,y)/(mu*t))
 
     Returns
     -------
@@ -225,8 +234,7 @@ def analyzeFrame_MetropolisLin(image, t=1):
     # I cannot fathom why these two lines don't
     # give the same answer, but apparently only the
     # first one works...
-    probabilities = 1 - 1/np.exp(image / 255 * t)
-    #probabilities = np.exp(-image/255/t)
+    probabilities = 1 - 1 / np.exp(image / mu * t)
 
     randomValues = np.random.uniform(0, 1, size=probabilities.shape)
     return np.array(np.where((1 - np.isnan(probabilities)) & (randomValues < probabilities))).T
@@ -270,7 +278,7 @@ def analyzeFrame_Sigmoid(image, t=1, mu=200):
     # Sigmoid function
     # I scale the parameter t by a factor of 100 since it
     # makes the range of reasonable t values ~[0.1 - 10].
-    probabilities = 1 / (1 + np.exp(-(image - mu) * t/100))
+    probabilities = 1 / (1 + np.exp(-(image - mu) * t / 100))
 
     # Choose a random value for each point, and see if it is greater
     # than the probability based on the intensity. If it is greater,
