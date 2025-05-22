@@ -8,6 +8,7 @@ Generally, these methods should all have the signature:
 
 import numpy as np
 import matplotlib.pyplot as plt
+from skimage.filters import sobel, gaussian
 
 from pepe.analysis import gSquared
 from pepe.topology import spatialClusterCenters
@@ -286,3 +287,56 @@ def analyzeFrame_Sigmoid(image, t=1, mu=200):
     randomValues = np.random.uniform(0, 1, size=probabilities.shape)
     return np.array(np.where((1 - np.isnan(probabilities)) & (randomValues < probabilities))).T
 
+
+def analyzeFrame_MetropolisGradient(image, t=1, mu=128, g=0.4, kernelSize=5):
+    """
+    Method called on each (single channel) frame to find the points in that
+    image that are of interest.
+
+    Probablistic selection of pixels, using the intensity
+    of a pixel (inversely) to compute a probability of selection, similar
+    to how spin flips are chosen in an Ising model.
+
+    Parameters
+    ----------
+    image : numpy.ndarray[H,W]
+        Single channel image to analyzed. Should be normalized
+        between [0, 255]. Likely will not work if the image is
+        normalized between [0, 1].
+
+    t : float
+        Threshold for the probabilistic selection, equivalent to
+        temperature in the Ising model. ie. probability of selection
+        is calculatd as:
+            ~ exp(mu / (I(x,y) * t))
+
+    mu : float
+        Offset value of the intensity values in the threshold function,
+        ie. probability of selection is calculatd as:
+            ~ exp(mu / (I(x,y) * t))
+
+    Returns
+    -------
+    points : numpy.ndarray[N,2]
+        Array of N points identified in the image to be important.
+    """
+    # Use sobel edge detection as our gradient
+    gradientArr = sobel(image)
+   
+    # Now find points that are within kernelSize distance of a point
+    # that has a strong gradient.
+    gradientArr[gradientArr < g] = 0
+    blurredGradientArr = gaussian(gradientArr.astype(np.float64), sigma=(1, 1), truncate=kernelSize)
+    binarizedGradientArr = (blurredGradientArr > 0).astype(np.float64)
+   
+    # Mask our image so only points near large gradients are included
+    maskedImage = image * binarizedGradientArr
+
+    # We get a floating point issue (divide by zero error) if we
+    # don't cast our image to a non-int type.
+    # The +1 acts as an epsilon, but it doesn't need to be that
+    # small since we are in the exponential.
+    probabilities = 1/(np.exp((mu / (maskedImage.astype(np.float64) + 1)) / t) + 1e-5)
+    
+    randomValues = np.random.uniform(0, 1, size=probabilities.shape)
+    return np.array(np.where(~np.isnan(probabilities) & (randomValues < probabilities))).T
