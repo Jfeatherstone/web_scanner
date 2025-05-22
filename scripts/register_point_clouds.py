@@ -13,7 +13,7 @@ import argparse
 import sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from web_scanner import contractPoints
+from web_scanner import contractPoints, loadPointCloud, savePointCloud
 
 def makeRt(T):
     """
@@ -70,17 +70,7 @@ if __name__ == '__main__':
     points = []
 
     for d in dataArr:
-        if d.split('.')[-1] == 'csv':
-            rawData = np.genfromtxt(d, delimiter=',')
-            
-        elif d.split('.')[-1] == 'npy':
-            with open(d, 'rb') as f:
-                rawData = np.load(f)
-
-        elif d.split('.')[-1] == 'pcd':
-            import open3d as o3d
-            rawData = np.asarray(o3d.io.read_point_cloud(d).points)
-
+        rawData = loadPointCloud(d)
         points.append(rawData)
 
     print(f'Loading data complete: [{len(points[0])}, {len(points[1])}]')
