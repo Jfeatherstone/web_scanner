@@ -64,6 +64,7 @@ import argparse
 import cv2
 import os
 from pathlib import Path
+from skimage.filters import gaussian
 from PIL import Image
 import tqdm
 import h5py
@@ -103,18 +104,18 @@ DEFAULT_MASK_NAME = 'mask.png'
 # These values were measured by rotation student Yuliya Osika.
 # Stage mm per step is reused from the old setup, since it
 # should not have changed.
-redConfig = {"CAMERA_MM_PER_PIXEL": 0.0328,
-             "STAGE_MM_PER_STEP": 0.00625,
-             "STAGE_STEPS_PER_IMAGE": 20,
+redConfig = {"cameraMMPerPixel": 0.0328,
+             "stageMMPerStep": 0.00625,
+             "stageStepsPerImage": 20,
              "motionDirection": 2,
              "channel": 0,
              "reversePlane": False}
 
 # GREEN
 # These values were measured by rotation student Yuliya Osika
-greenConfig = {"CAMERA_MM_PER_PIXEL": 0.0438,
-               "STAGE_MM_PER_STEP": 0.00625,
-               "STAGE_STEPS_PER_IMAGE": 20,
+greenConfig = {"cameraMMPerPixel": 0.0438,
+               "stageMMPerStep": 0.00625,
+               "stageStepsPerImage": 20,
                "motionDirection": 1,
                "channel": 1,
                "reversePlane": False}
@@ -122,9 +123,9 @@ greenConfig = {"CAMERA_MM_PER_PIXEL": 0.0438,
 # These two variables were measured once and then
 # used for subsequent data; see lab notebook on
 # 2024-09-19 "Calibration for Camera Pixels and Linear Stage Steps"
-oldConfig = {"CAMERA_MM_PER_PIXEL": 0.0370,
-             "STAGE_MM_PER_STEP": 0.00625,
-             "STAGE_STEPS_PER_IMAGE": 20,
+oldConfig = {"cameraMMPerPixel": 0.0370,
+             "stageMMPerStep": 0.00625,
+             "stageStepsPerImage": 20,
              "motionDirection": 1,
              "channel": 1,
              "reversePlane": False}
@@ -145,6 +146,7 @@ from web_scanner import analyzeFrame_Metropolis, analyzeFrame_MetropolisLin, ana
 from web_scanner import analyzeFrame_MetropolisGradient
 analyzeMethod = analyzeFrame_MetropolisGradient
 
+dilationKernel = 3
 #############################################
 
 
@@ -302,7 +304,7 @@ if __name__ == '__main__':
     # Make sure the config is valid
     assert args.config.lower() in configKwargs.keys(), f'Invalid configuration name provided: {args.config}'
     config = configKwargs[args.config.lower()]
-    config["imageSpacing"] = config["STAGE_STEPS_PER_IMAGE"] * config["STAGE_MM_PER_STEP"]
+    config["imageSpacing"] = config["stageStepsPerImage"] * config["stageMMPerStep"]
 
     totalFrames = getNumFrames(args.inputPath, args.start, args.end)
 
@@ -366,14 +368,13 @@ if __name__ == '__main__':
         nonScanningDims = [i for i in [0,1,2] if i != config["motionDirection"]]
 
         # Some configs need to reverse the non motion direction order
-        if config["reversePlane"]:
-            nonScanningDims = nonScanningDims[::-1]
+        #if config["reversePlane"]:
+        #    nonScanningDims = nonScanningDims[::-1]
 
-        threeDimPoints[:,config["motionDirection"]] = config["imageSpacing"]*i
-        threeDimPoints[:,nonScanningDims[0]] = planarPoints[:,0] * config["CAMERA_MM_PER_PIXEL"]
-        threeDimPoints[:,nonScanningDims[1]] = planarPoints[:,1] * config["CAMERA_MM_PER_PIXEL"]
+        threeDimPoints[:,config["motionDirection"]] = i
+        threeDimPoints[:,nonScanningDims[0]] = planarPoints[:,0]
+        threeDimPoints[:,nonScanningDims[1]] = planarPoints[:,1]
        
-        # Have to convert back to list
         return threeDimPoints, brightnessArr
 
     # We can only pass one argument to our process function,
@@ -422,9 +423,25 @@ if __name__ == '__main__':
         progressBar.close()
         print('')
 
+        print(f'Beginning point dilation with kernel of {dilationKernel}')
+        # Now we need to dilate the points (to increase connectivity)
+        for p in tqdm.tqdm(pointsList):
+            pointsList += list(itertools.permutations(np.arange(-dilationKernel, dilationKernel+1), 2))
+
+        # Now take unique entries
+        pointsList = np.unique(pointsList, axis=0)
+        print('Dilation completed!')
+
         # Downsample and convert to arrays
         pointsArr = np.array(pointsList, dtype=np.float32)[::args.downsample]
         brightnessArr = np.array(brightnessList, dtype=np.uint8)[::args.downsample]
+
+        # Now we convert to proper units
+        nonScanningDims = [i for i in [0,1,2] if i != config["motionDirection"]]
+
+        pointsArr[:,config["motionDirection"]] *= config["imageSpacing"]
+        pointsArr[:,nonScanningDims[0]] *= config["cameraMMPerPixel"]
+        pointsArr[:,nonScanningDims[1]] *= config["cameraMMPerPixel"]
 
         print(f'\nFound {pointsArr.shape[0]} points.')
 

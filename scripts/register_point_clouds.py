@@ -43,6 +43,10 @@ def savePointCloud(data, outputName, outputType='npy'):
     # Write to new format
     if 'csv' in outputType.lower():
         np.savetxt(outputName + '.csv', data)
+Beginning contraction alignment of point clouds...
+100%|████████████████████████████████████████████████████████████████| 4644/4644 [04:55<00:00, 15.71it/s]
+100%|████████████████████████████████████████████████████████████████| 8059/8059 [03:55<00:00, 34.21it/s]
+Step 3: Completed contraction cycle 1
 
     if 'npy' in outputType.lower():
         with open(outputName + '.npy', 'wb') as f:
@@ -61,7 +65,7 @@ if __name__ == '__main__':
 
     parser.add_argument(dest='pointCloud1', type=str, help='The path to the first input point cloud')
     parser.add_argument(dest='pointCloud2', type=str, help='The path to the second input point cloud')
-    parser.add_argument('--save-all', dest='saveAll', action='store_const', default=False)
+    parser.add_argument('--save-all', dest='saveAll', action='store_true', default=False)
 
     args = parser.parse_args()
     
@@ -93,10 +97,10 @@ if __name__ == '__main__':
 
     print(f'Loading data complete: [{len(points[0])}, {len(points[1])}]')
     if len(np.unique(intensity[0])) > 1:
-        print(f'Found intensity data for point cloud 1!')
+        print(f'Found intensity data for point cloud 1')
 
     if len(np.unique(intensity[1])) > 1:
-        print(f'Found intensity data for point cloud 2!')
+        print(f'Found intensity data for point cloud 2')
     
     # Step 1: Subtract off the minimum in each dimension for
     # each point cloud; this will roughly align the two scans.
@@ -111,7 +115,7 @@ if __name__ == '__main__':
     # the point clouds, finding the best rigid-body transformation
     # to align the two.
     # TODO: Move these parameters to top of script
-    icp = PlaneICP(max_iter=100, max_dist=15, tol=1e-3)
+    icp = PlaneICP(max_iter=100, max_dist=15, tol=1e-4)
 
     icp.set_target(points[0])
     transformMat = icp.align(points[1])
@@ -135,9 +139,10 @@ if __name__ == '__main__':
     # Strength of attraction to original points (preserves topology)
     attraction = 1
     # Strength of contraction to reference points (minimizes volume)
-    contraction = 1
-    maxPointsPerBox = 25000
+    contraction = 0.01
+    maxPointsPerBox = 15000
     minPointsForContraction = 50
+    tetherDistance = 1 # mm
 
     for i in range(repeats): 
         # We have to break up the point cloud since laplacian contraction
@@ -160,9 +165,10 @@ if __name__ == '__main__':
                 pointMasses /= np.max(pointMasses)
 
                 contractedPoints = contractPoints(contractedPoints, referencePoints,
-                                                pointMasses=pointMasses,
-                                                attraction=attraction,
-                                                contraction=contraction)
+                                                 pointMasses=pointMasses,
+                                                 attraction=attraction,
+                                                 contraction=contraction,
+                                                 tetherDistance=tetherDistance)
 
             newPoints1 += list(contractedPoints)
 
@@ -180,9 +186,10 @@ if __name__ == '__main__':
                 pointMasses /= np.max(pointMasses)
 
                 contractedPoints = contractPoints(contractedPoints, referencePoints,
-                                                pointMasses=pointMasses,
-                                                attraction=attraction,
-                                                contraction=contraction)
+                                                 pointMasses=pointMasses,
+                                                 attraction=attraction,
+                                                 contraction=contraction,
+                                                 tetherDistance=tetherDistance)
 
             newPoints2 += list(contractedPoints)
 

@@ -46,6 +46,9 @@ def loadPointCloud(path, clean=False, intensity=False, metadata=False, downsampl
     downsample : int
         The integer factor by which to downsample the points.
 
+        If intensity information is available, the least intense points
+        will be removed. Otherwise, downsampling will be done randomly.
+
     Returns
     -------
 
@@ -57,6 +60,9 @@ def loadPointCloud(path, clean=False, intensity=False, metadata=False, downsampl
     """
 
     extension = path.split('.')[-1]
+
+    intensityArr = None
+    pointsArr = None
 
     if extension == 'csv':
         pointsArr = np.genfromtxt(path, delimiter=',')
@@ -91,14 +97,20 @@ def loadPointCloud(path, clean=False, intensity=False, metadata=False, downsampl
 
     # Downsample the point cloud if requested
     if downsample > 1:
-        order = np.arange(pointsArr.shape[0])
-        np.random.shuffle(order)
+        # If we have intensity info, we remove the lowest intensity
+        # points
+        if hasattr(intensityArr, '__iter__'):
+            order = np.argsort(intensityArr)
+            numPointsToKeep = int(len(pointsArr) / downsample)
+            pointsArr = pointsArr[order[:numPointsToKeep]]
+            intensityArr = pointsArr[order[:numPointsToKeep]]
 
-        pointsArr = pointsArr[order][::downsample]
+        else:
+            # Otherwise, we just randomly downsample
+            order = np.arange(pointsArr.shape[0])
+            np.random.shuffle(order)
 
-        # Downsample the intensity values too if necessary
-        if extension == 'h5' and intensity:
-            intensityArr = intensityArr[order][::downsample]
+            pointsArr = pointsArr[order][::downsample]
 
     # Return the point cloud if we have any format except h5
     if extension != 'h5':
