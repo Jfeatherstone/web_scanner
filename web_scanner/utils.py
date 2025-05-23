@@ -9,13 +9,13 @@ from PIL import Image
 import cv2
 
 
-def loadPointCloud(path, clean=True, intensity=False, metadata=False, downsample=1):
+def loadPointCloud(data, clean=True, intensity=False, metadata=False, downsample=1):
     """
     Load a point cloud; supports csv, npy, pcd, or h5 formats.
 
     Parameters
     ----------
-    path : str
+    data : str
         The path to the point cloud file.
 
     clean : bool
@@ -59,7 +59,7 @@ def loadPointCloud(path, clean=True, intensity=False, metadata=False, downsample
     metadata : dict, optional
 
     """
-    extension = path.split('.')[-1].lower()
+    extension = data.split('.')[-1].lower()
 
     # Load the data
     if extension == 'csv':
@@ -71,11 +71,11 @@ def loadPointCloud(path, clean=True, intensity=False, metadata=False, downsample
             rawData = np.load(f)
 
     elif extension == 'pcd':
-        rawData = np.asarray(o3d.io.read_point_cloud(args.inputPath).points)
+        rawData = np.asarray(o3d.io.read_point_cloud(data).points)
 
     elif extension == 'h5':
         import h5py
-        with h5py.File(path) as f:
+        with h5py.File(data) as f:
 
             groupName = 'clean' if (clean and 'clean' in f.keys()) else 'raw'
             rawData = f[f'{groupName}/points'][:]
