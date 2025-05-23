@@ -64,6 +64,9 @@ if __name__ == '__main__':
     parser.add_argument('--save-all', dest='saveAll', action='store_const', default=False)
 
     args = parser.parse_args()
+    
+    # DEBUG
+    downsample = 4
 
     dataArr = [args.pointCloud1, args.pointCloud2]
 
@@ -76,7 +79,7 @@ if __name__ == '__main__':
     intensity = []
 
     for d in dataArr:
-        res = loadPointCloud(d, intensity=True)
+        res = loadPointCloud(d, intensity=True, downsample=downsample)
 
         # Try to load the intensity data if possible, otherwise just
         # use a static value
@@ -133,7 +136,8 @@ if __name__ == '__main__':
     attraction = 1
     # Strength of contraction to reference points (minimizes volume)
     contraction = 1
-    maxPointsPerBox = 100000
+    maxPointsPerBox = 25000
+    minPointsForContraction = 50
 
     for i in range(repeats): 
         # We have to break up the point cloud since laplacian contraction
@@ -147,33 +151,40 @@ if __name__ == '__main__':
 
         newPoints1 = []
         for j in tqdm(range(len(octree1.boxes))):
-            contractPoints = octree1.boxes[j].points
+            contractedPoints = octree1.boxes[j].points
             referencePoints = octree1_reference.boxes[j].points
 
-            # Get the mass of each point from the intensity
-            pointMasses = intensity[0][octree1.boxes[j].pointIndices]
-            pointMasses /= np.max(pointMasses)
+            if len(contractedPoints) > minPointsForContraction:
+                # Get the mass of each point from the intensity
+                pointMasses = intensity[0][octree1.boxes[j].pointIndices].astype(np.float64)
+                pointMasses /= np.max(pointMasses)
 
-            contractPoints = contractPoints(contractPoints, referencePoints,
-                                            pointMasses=pointMasses,
-                                            attraction=attraction,
-                                            contraction=contraction)
+                contractedPoints = contractPoints(contractedPoints, referencePoints,
+                                                pointMasses=pointMasses,
+                                                attraction=attraction,
+                                                contraction=contraction)
 
-            newPoints1 += list(contractPoints)
+            newPoints1 += list(contractedPoints)
 
         octree2 = AdaptiveOctree(points[1], maxPointsPerBox=maxPointsPerBox, equalBoxes=True)
         octree2_reference = octree2.pairedOctree(points[0])
 
         newPoints2 = []
         for j in tqdm(range(len(octree2.boxes))):
-            contractPoints = octree2.boxes[j].points
+            contractedPoints = octree2.boxes[j].points
             referencePoints = octree2_reference.boxes[j].points
 
-            contractPoints = contractPoints(contractPoints, referencePoints,
-                                            attraction=attraction,
-                                            contraction=contraction)
+            if len(contractedPoints) > minPointsForContraction:
+                # Get the mass of each point from the intensity
+                pointMasses = intensity[1][octree2.boxes[j].pointIndices].astype(np.float64)
+                pointMasses /= np.max(pointMasses)
 
-            newPoints2 += list(contractPoints)
+                contractedPoints = contractPoints(contractedPoints, referencePoints,
+                                                pointMasses=pointMasses,
+                                                attraction=attraction,
+                                                contraction=contraction)
+
+            newPoints2 += list(contractedPoints)
 
         points[0] = np.array(newPoints1)
         points[1] = np.array(newPoints2)
