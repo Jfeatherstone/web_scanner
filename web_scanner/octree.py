@@ -176,7 +176,7 @@ def getBoxLines(corner, boxSize, basis=None):
 
 class AdaptiveBox(Node):
 
-    def __init__(self, boxCorner=None, boxSize=None, points=None, neighbors=None, parent=None, boxName=None):
+    def __init__(self, boxCorner=None, boxSize=None, points=None, pointIndices=None, neighbors=None, parent=None, boxName=None):
         """
         A box that may contain points as a part of an octree.
 
@@ -212,6 +212,11 @@ class AdaptiveBox(Node):
             self.points = np.array(points)
         else:
             self.points = np.array([], dtype=np.float64)
+
+        if hasattr(pointIndices, '__iter__'):
+            self.pointIndices = np.array(pointIndices, dtype=np.int64)
+        else:
+            self.pointIndices = None
 
         if hasattr(neighbors, '__iter__'):
             self.neighbors = list(neighbors)
@@ -355,7 +360,7 @@ class AdaptiveBox(Node):
         newBoxes = []
         for i in range(numBoxes):
             if len(newBoxMembership[newBoxMembership == i]) > 0:
-                newBoxes.append(AdaptiveBox(newCorners[i], newBoxSize, self.points[newBoxMembership == i],
+                newBoxes.append(AdaptiveBox(newCorners[i], newBoxSize, self.points[newBoxMembership == i], self.pointIndices[newBoxMembership ==i],
                                             neighbors=self.neighbors, parent=self.parent, boxName=f'{self.boxName}_{i}'))
 
         return newBoxes
@@ -410,7 +415,8 @@ class AdaptiveOctree():
 
         # Create the boxes
         for i in range(numFilledBoxes):
-            self.boxes.append(AdaptiveBox(boxCorners[i], boxSize, points[boxMembership == i], boxName=i))
+            pointIndices = np.where(boxMembership == i)[0]
+            self.boxes.append(AdaptiveBox(boxCorners[i], boxSize, points[pointIndices], pointIndices, boxName=i))
 
         # Split any boxes with a large amount of points
         while True:
@@ -596,7 +602,9 @@ class AdaptiveOctree():
             pointsInBox = isInsideBox(otherPoints, self.boxes[i].boxCorner, self.boxes[i].boxSize)
             otherBoxes.append(AdaptiveBox(self.boxes[i].boxCorner,
                                           self.boxes[i].boxSize,
-                                          otherPoints[pointsInBox], boxName=i))
+                                          otherPoints[pointsInBox],
+                                          pointsInBox,
+                                          boxName=i))
 
         otherOctree.boxes = otherBoxes
 

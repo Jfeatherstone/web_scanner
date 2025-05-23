@@ -6,6 +6,7 @@ import os
 from point_cloud_registration import ICP, PlaneICP
 
 import argparse
+from tqdm import tqdm
 
 # This script file is located in its own directory, so just
 # to be safe, we add the parent directory (not needed if the package
@@ -13,7 +14,7 @@ import argparse
 import sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from web_scanner import contractPoints, loadPointCloud, savePointCloud
+from web_scanner import contractPoints, loadPointCloud, AdaptiveOctree
 
 def makeRt(T):
     """
@@ -68,17 +69,31 @@ if __name__ == '__main__':
 
     # Load in the point clouds
     points = []
+    # We also will try to load the intensity data of each point to use
+    # as the mass during the laplacian contraction (ie. brighter pixels
+    # have more influence on the contraction). If this info isn't available
+    # we will just treat all points uniformly.
+    intensity = []
 
     for d in dataArr:
-        rawData = loadPointCloud(d)
-        points.append(rawData)
+        res = loadPointCloud(d, intensity=True)
+
+        # Try to load the intensity data if possible, otherwise just
+        # use a static value
+        if len(res) == 2:
+            points.append(res[0])
+            intensity.append(res[1])
+
+        else:
+            points.append(res)
+            intensity.append(np.ones(len(res)))
 
     print(f'Loading data complete: [{len(points[0])}, {len(points[1])}]')
     
     # Step 1: Subtract off the minimum in each dimension for
     # each point cloud; this will roughly align the two scans.
-    points[0] = points[0] - np.min(points[0], axis=0)
-    points[1] = points[1] - np.min(points[1], axis=0)
+    points[0] = points[0] - np.median(points[0], axis=0)
+    points[1] = points[1] - np.median(points[1], axis=0)
 
     print(f'Step 1: Subtracted minimum from each dimension')
 
@@ -109,18 +124,50 @@ if __name__ == '__main__':
     attraction = 1
     # Strength of contraction to reference points (minimizes volume)
     contraction = 1
+    maxPointsPerBox = 100000
 
-    for i in range(repeats):
-        contractedPoints1 = contractPoints(points[0], points[1],
-                                           attraction=attraction,
-                                           contraction=contraction)
+    for i in range(repeats): 
+        # We have to break up the point cloud since laplacian contraction
+        # is very resource intensive with large numbers of points, plus
+        # we don't expect long range interactions so we actually aren't
+        # losing any information.
+        octree1 = AdaptiveOctree(points[0], maxPointsPerBox=maxPointsPerBox, equalBoxes=True)
+        # The second points act as reference points to the first
+        # contraction (immovable points)
+        octree1_reference = octree1.pairedOctree(points[1])
 
-        contractedPoints2 = contractPoints(points[1], points[0],
-                                           attraction=attraction,
-                                           contraction=contraction)
+        newPoints1 = []
+        for j in tqdm(range(len(octree1.boxes))):
+            contractPoints = octree1.boxes[j].points
+            referencePoints = octree1_reference.boxes[j].points
 
-        points[0] = contractedPoints1
-        points[1] = contractedPoints2
+            # Get the mass of each point from the intensity
+            pointMasses = intensity[0][octree1.boxes[j].pointIndices]
+            pointMasses /= np.max(pointMasses)
+
+            contractPoints = contractPoints(contractPoints, referencePoints,
+                                            pointMasses=pointMasses,
+                                            attraction=attraction,
+                                            contraction=contraction)
+
+            newPoints1 += list(contractPoints)
+
+        octree2 = AdaptiveOctree(points[1], maxPointsPerBox=maxPointsPerBox, equalBoxes=True)
+        octree2_reference = octree2.pairedOctree(points[0])
+
+        newPoints2 = []
+        for j in tqdm(range(len(octree2.boxes))):
+            contractPoints = octree2.boxes[j].points
+            referencePoints = octree2_reference.boxes[j].points
+
+            contractPoints = contractPoints(contractPoints, referencePoints,
+                                            attraction=attraction,
+                                            contraction=contraction)
+
+            newPoints2 += list(contractPoints)
+
+        points[0] = np.array(newPoints1)
+        points[1] = np.array(newPoints2)
 
         print(f'Step 3: Completed contraction cycle {i+1}')
 
