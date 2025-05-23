@@ -89,18 +89,26 @@ if __name__ == '__main__':
             intensity.append(np.ones(len(res)))
 
     print(f'Loading data complete: [{len(points[0])}, {len(points[1])}]')
+    if len(np.unique(intensity[0])) > 1:
+        print(f'Found intensity data for point cloud 1!')
+
+    if len(np.unique(intensity[1])) > 1:
+        print(f'Found intensity data for point cloud 2!')
     
     # Step 1: Subtract off the minimum in each dimension for
     # each point cloud; this will roughly align the two scans.
     points[0] = points[0] - np.median(points[0], axis=0)
     points[1] = points[1] - np.median(points[1], axis=0)
 
-    print(f'Step 1: Subtracted minimum from each dimension')
+    print(f'Step 1: Subtracted minimum from each dimension\n')
+
+    print('Beginning ICP alignment of point clouds...')
 
     # Step 2: Perform iterative closest point (ICP) alignment of
     # the point clouds, finding the best rigid-body transformation
     # to align the two.
-    icp = PlaneICP(max_iter=150, max_dist=30, tol=1e-5)
+    # TODO: Move these parameters to top of script
+    icp = PlaneICP(max_iter=100, max_dist=15, tol=1e-3)
 
     icp.set_target(points[0])
     transformMat = icp.align(points[1])
@@ -112,8 +120,9 @@ if __name__ == '__main__':
         savePointCloud(points[0], 'registration_1_rigid_body')
         savePointCloud(points[1], 'registration_2_rigid_body')
 
-    print(f'Step 2: Performed rigid body alignment (plane ICP)')
+    print(f'Step 2: Performed rigid body alignment (plane ICP)\n')
 
+    print(f'Beginning contraction alignment of point clouds...')
     # Step 3: Deform the point clouds locally to line up with each
     # other using laplacian contraction.
 
