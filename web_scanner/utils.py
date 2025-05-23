@@ -59,10 +59,10 @@ def loadPointCloud(path, clean=False, intensity=False, metadata=False, downsampl
     extension = path.split('.')[-1]
 
     if extension == 'csv':
-        pointsArr = np.genfromtxt(data, delimiter=',')
+        pointsArr = np.genfromtxt(path, delimiter=',')
         
     elif extension == 'npy':
-        with open(data, 'rb') as f:
+        with open(path, 'rb') as f:
             pointsArr = np.load(f)
 
     elif extension == 'h5':

@@ -13,6 +13,35 @@ Most of the code in this class is copied from my skeletonization library,
 so there might be extra features that seem unnecessary/overengineered.
 """
 
+def isInsideBox(points, boxCorner, boxSize):
+    """
+    Find which points (from an array of points)
+    are located inside of a box defined by the corner
+    and size.
+
+    Parameters
+    ----------
+    points : numpy.ndarray[N,d]
+
+    boxCorner : nump.ndarray[d]
+
+    boxSize : numpy.ndarray[d] or float
+
+    Returns
+    -------
+
+    indicesInBox : numpy.ndarray[M]
+        The indices of points that are located within the box.
+    """
+    if not hasattr(boxSize, '__iter__'):
+        boxSize = np.repeat(boxSize, points.shape[-1])
+        
+    inDim = [np.array((points[:,i] >= boxCorner[i]) & (points[:,i] < boxCorner[i] + boxSize[i]), dtype=int) for i in range(points.shape[-1])]
+    inBox = np.sum(inDim, axis=0) == points.shape[-1]
+
+    return np.where(inBox)[0]
+    
+
 def partitionIntoBoxes(points, nBoxes, cubes=False, returnIndices=False):
     """
     Partition a set of points into boxes of equal size.
@@ -359,7 +388,7 @@ class AdaptiveBox(Node):
 
 class AdaptiveOctree():
 
-    def __init__(self, points, nBoxes=1, minPointsPerBox=1, maxPointsPerBox=.05, verbose=False, debug=False):
+    def __init__(self, points, nBoxes=1, minPointsPerBox=1, maxPointsPerBox=.05, equalBoxes=False, verbose=False, debug=False):
         """
         """
         self.points = points
@@ -385,6 +414,24 @@ class AdaptiveOctree():
 
         # Split any boxes with a large amount of points
         while True:
+
+            # If we want equal-sized boxes, the splitting is quite easy.
+            if equalBoxes:
+                maxPoints = np.max([b.getNumPoints() for b in self.boxes])
+
+                if maxPoints > maxPointsPerBox:
+                    numSplitBoxes = 2**self.dim
+
+                    newBoxes = []
+                    for b in self.boxes:
+                        newBoxes += b.divide(numSplitBoxes)
+
+                    self.boxes = newBoxes
+                    continue
+
+                else:
+                    break
+
             # Check if any box can be reduced without splitting
             # By setting the divide to 2^(d-1), this forces anisotropy along
             # the axis of the strongest moment of the set of points.
@@ -534,3 +581,23 @@ class AdaptiveOctree():
             else:
                 print(f'Unrecognized backend ({backend}), please use either \'mpl\' or \'o3d\'.')
 
+
+    def pairedOctree(self, otherPoints):
+        """
+        Generate an octree for another set of points with the exact same
+        boxes as this one.
+        """
+        # Create the other octree with only a single box
+        otherOctree = AdaptiveOctree(otherPoints, maxPointsPerBox=len(otherPoints)) 
+
+        # Now copy the box information from this octree to the new one
+        otherBoxes = []
+        for i in range(len(self.boxes)):
+            pointsInBox = isInsideBox(otherPoints, self.boxes[i].boxCorner, self.boxes[i].boxSize)
+            otherBoxes.append(AdaptiveBox(self.boxes[i].boxCorner,
+                                          self.boxes[i].boxSize,
+                                          otherPoints[pointsInBox], boxName=i))
+
+        otherOctree.boxes = otherBoxes
+
+        return otherOctree
