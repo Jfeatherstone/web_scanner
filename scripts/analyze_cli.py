@@ -142,7 +142,8 @@ configKwargs = {"red": redConfig,
 # - analyzeFrame_MetropolisLin
 # - analyzeFrame_Sigmoid
 from web_scanner import analyzeFrame_Metropolis, analyzeFrame_MetropolisLin, analyzeFrame_Sigmoid
-analyzeMethod = analyzeFrame_Metropolis
+from web_scanner import analyzeFrame_MetropolisGradient
+analyzeMethod = analyzeFrame_MetropolisGradient
 
 #############################################
 
