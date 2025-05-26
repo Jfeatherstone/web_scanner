@@ -63,6 +63,7 @@ from matplotlib.colors import LogNorm
 import argparse
 import cv2
 import os
+import itertools
 from pathlib import Path
 from skimage.filters import gaussian
 from PIL import Image
@@ -146,7 +147,7 @@ from web_scanner import analyzeFrame_Metropolis, analyzeFrame_MetropolisLin, ana
 from web_scanner import analyzeFrame_MetropolisGradient
 analyzeMethod = analyzeFrame_MetropolisGradient
 
-dilationKernel = 3
+dilationKernel = 2
 #############################################
 
 
@@ -393,7 +394,7 @@ if __name__ == '__main__':
     # as it requires copying the data many times. It is instead better
     # to keep it as a list and then convert to a numpy array afterwards.
     pointsList = []
-    brightnessList = []
+    intensityList = []
 
     with Pool(processes=args.processes) as pool:
 
@@ -403,7 +404,7 @@ if __name__ == '__main__':
         for res in pool.imap_unordered(processFunc, combinedGenerator()):
 
             # Unpack
-            newPoints, newBrightness = res
+            newPoints, newIntensity = res
 
             lock.acquire()
 
@@ -411,7 +412,7 @@ if __name__ == '__main__':
             pointsList += list(newPoints)
 
             # Add the new brightness values
-            brightnessList += list(newBrightness)
+            intensityList += list(newIntensity)
 
             # Update the progress bar
             progressBar.update(1)
@@ -425,16 +426,26 @@ if __name__ == '__main__':
 
         print(f'Beginning point dilation with kernel of {dilationKernel}')
         # Now we need to dilate the points (to increase connectivity)
+        extraPointsList = []
         for p in tqdm.tqdm(pointsList):
-            pointsList += list(itertools.permutations(np.arange(-dilationKernel, dilationKernel+1), 2))
+            # This is very stupid but we have to first convert to a list and
+            # numpy array to add the current point value, then back to
+            # a list to append...
+            extraPointsList += list(np.array(list(itertools.product(np.arange(-dilationKernel, dilationKernel+1), repeat=3)), dtype=np.int32) + p)
+            # We can't easily add new intensity values here, so we will
+            # just fill in the dilated points with the mean afterwards
 
         # Now take unique entries
-        pointsList = np.unique(pointsList, axis=0)
+        pointsList = np.unique(pointsList + extraPointsList, axis=0)
+
+        print(f'Found {len(pointsList)} unique points after dilation.')
+        # Now fill in the intensity values
+        intensityList += [np.mean(intensityList)*0.8]*(len(pointsList) - len(intensityList))
         print('Dilation completed!')
 
         # Downsample and convert to arrays
         pointsArr = np.array(pointsList, dtype=np.float32)[::args.downsample]
-        brightnessArr = np.array(brightnessList, dtype=np.uint8)[::args.downsample]
+        intensityArr = np.array(intensityList, dtype=np.uint8)[::args.downsample]
 
         # Now we convert to proper units
         nonScanningDims = [i for i in [0,1,2] if i != config["motionDirection"]]
@@ -486,7 +497,7 @@ if __name__ == '__main__':
                 ds.attrs.update(config)
 
                 # Also save the intensity data
-                ds = f.create_dataset('raw/intensity', data=brightnessArr)
+                ds = f.create_dataset('raw/intensity', data=intensityArr)
 
             print(f'Saved points to file: {outputFile}.h5')
 
@@ -516,7 +527,7 @@ if __name__ == '__main__':
             print(f'Removed {len(topIndices)} points in top {zTopFrac} of cloud')
 
             pointsArr = pointsArr[keepIndices]
-            brightnessArr = brightnessArr[keepIndices]
+            intensityArr = intensityArr[keepIndices]
 
             # Now, correct for the finite beam width.
             # The parameters for this were just chosen empirically
@@ -565,4 +576,4 @@ if __name__ == '__main__':
                     ds.attrs["contraction_strength"] = p
 
                     # Also save the intensity data
-                    ds = f.create_dataset('clean/intensity', data=brightnessArr)
+                    ds = f.create_dataset('clean/intensity', data=intensityArr)

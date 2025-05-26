@@ -6,6 +6,7 @@ import os
 from point_cloud_registration import ICP, PlaneICP
 
 import argparse
+import difflib
 from tqdm import tqdm
 
 # This script file is located in its own directory, so just
@@ -43,10 +44,6 @@ def savePointCloud(data, outputName, outputType='npy'):
     # Write to new format
     if 'csv' in outputType.lower():
         np.savetxt(outputName + '.csv', data)
-Beginning contraction alignment of point clouds...
-100%|████████████████████████████████████████████████████████████████| 4644/4644 [04:55<00:00, 15.71it/s]
-100%|████████████████████████████████████████████████████████████████| 8059/8059 [03:55<00:00, 34.21it/s]
-Step 3: Completed contraction cycle 1
 
     if 'npy' in outputType.lower():
         with open(outputName + '.npy', 'wb') as f:
@@ -81,15 +78,17 @@ if __name__ == '__main__':
     # have more influence on the contraction). If this info isn't available
     # we will just treat all points uniformly.
     intensity = []
+    metadata = []
 
     for d in dataArr:
-        res = loadPointCloud(d, intensity=True, downsample=downsample)
+        res = loadPointCloud(d, intensity=True, metadata=True, downsample=downsample)
 
         # Try to load the intensity data if possible, otherwise just
         # use a static value
-        if len(res) == 2:
+        if len(res) == 3:
             points.append(res[0])
             intensity.append(res[1])
+            metadata.append(res[2])
 
         else:
             points.append(res)
@@ -135,7 +134,7 @@ if __name__ == '__main__':
 
     # There are many ways to do this, but we do it iteratively here,
     # alternating reference and point set
-    repeats = 5
+    repeats = 0
     # Strength of attraction to original points (preserves topology)
     attraction = 1
     # Strength of contraction to reference points (minimizes volume)
@@ -204,5 +203,42 @@ if __name__ == '__main__':
 
     print('Step 3: Completed all contraction cycles')
 
-    savePointCloud(points[0], 'registration_1_final')
-    savePointCloud(points[1], 'registration_2_final')
+    # Save the final result with all of the metadata information
+    datasetName1 = os.path.basename(args.pointCloud1)
+    datasetName2 = os.path.basename(args.pointCloud2)
+
+    # Find the overlapping part of the dataset names to get the joint
+    # name.
+    sm = difflib.SequenceMatcher(None, datasetName1, datasetName2)
+    posA, posB, size = sm.find_longest_match(0, len(datasetName1), 0, len(datasetName2)) 
+    # Arbitrary min size, but if it is less than this, probably it just
+    # found garbage.
+    if size > 2:
+        outputFile = f'{datasetName1[posA:posA+size]}_dual.h5'
+    else:
+        outputFile = 'output.h5'
+
+    # For h5, we actually use the same file, but just add the
+    # cleaned points alongside the others
+    with h5py.File(outputFile, 'a') as f:
+        # All points combined
+        ds = f.create_dataset('points', data=np.concatenate(points, axis=0))
+
+        # Add new metadata from registration process
+        ds.attrs["contracted"] = repeats > 0
+        ds.attrs["contraction_repeats"] = repeats
+        ds.attrs["attraction_strength"] = attraction
+        ds.attrs["contraction_strength"] = contraction
+        ds.attrs["contraction_max_points_per_box"] = maxPointsPerBox
+        ds.attrs["contraction_tether_distance"] = tetherDistance
+
+        # Copy the metadata from the old datasets
+        metadataDS1 = f.create_dataset(f'metadata_1')
+
+        metadataDS1.attrs["dataset_name"] = os.path.basename(args.pointCloud1)
+        metadataDS1.attrs.update(metadata[0])
+
+        metadataDS2 = f.create_dataset(f'metadata_2')
+
+        metadataDS2.attrs["dataset_name"] = os.path.basename(args.pointCloud2)
+        metadataDS2.attrs.update(metadata[1])

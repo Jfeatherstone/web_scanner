@@ -3,7 +3,7 @@
 #SBATCH -p compute
 #SBATCH -t 02:00:00
 #SBATCH -c 32
-#SBATCH --mem=128G
+#SBATCH --mem=256G
 #SBATCH --job-name=AnalyzeScan
 #SBATCH --mail-type ALL
 #SBATCH --mail-user jack.featherstone@oist.jp
