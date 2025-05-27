@@ -137,6 +137,8 @@ configKwargs = {"red": redConfig,
 
 #############################################
 # Other options
+
+# The function to extract points from the images
 # Note that the way that this function is called means that
 # some of the older analyzeFrame methods no longer work. The list of
 # working ones is:
@@ -147,7 +149,17 @@ from web_scanner import analyzeFrame_Metropolis, analyzeFrame_MetropolisLin, ana
 from web_scanner import analyzeFrame_MetropolisGradient
 analyzeMethod = analyzeFrame_MetropolisGradient
 
+# Dilation kernel to try and make the threads more continuous
 dilationKernel = 2
+
+# Parameters for removing points at the top/bottom of the scan
+zBottomFrac = 0.02
+zTopFrac = 0.1
+
+# The parameters for peak sharpening to account for finite beam width
+repeats = 3
+latticeSize = 800
+p = 3
 #############################################
 
 
@@ -262,6 +274,7 @@ if __name__ == '__main__':
     parser.add_argument('-c', dest='config', type=str, help='Configuration name to use for reading in data.', default='green')
     parser.add_argument('-t', dest='temperature', type=float, help='Temperature in analysis algorithm.', default=1.)
     parser.add_argument('-m', dest='mu', type=float, help='Offset value in analysis algorithm.', default=255)
+    parser.add_argument('-d', dest='dilationKernel', type=int, help='(half) Dilation kernel to increase continuity after analysis.', default=255)
 
     parser.add_argument('-s', dest='start', type=int, help='Index of image to start with', default=None)
     parser.add_argument('-e', dest='end', type=int, help='Index of image to end with', default=None)
@@ -424,24 +437,26 @@ if __name__ == '__main__':
         progressBar.close()
         print('')
 
-        print(f'Beginning point dilation with kernel of {dilationKernel}')
-        # Now we need to dilate the points (to increase connectivity)
-        extraPointsList = []
-        for p in tqdm.tqdm(pointsList):
-            # This is very stupid but we have to first convert to a list and
-            # numpy array to add the current point value, then back to
-            # a list to append...
-            extraPointsList += list(np.array(list(itertools.product(np.arange(-dilationKernel, dilationKernel+1), repeat=3)), dtype=np.int32) + p)
-            # We can't easily add new intensity values here, so we will
-            # just fill in the dilated points with the mean afterwards
+        if args.dilationKernel is not None and args.dilationKernel > 0:
+            print(f'Beginning point dilation with kernel of {args.dilationKernel}')
 
-        # Now take unique entries
-        pointsList = np.unique(pointsList + extraPointsList, axis=0)
+            # Now we need to dilate the points (to increase connectivity)
+            extraPointsList = []
+            for p in tqdm.tqdm(pointsList):
+                # This is very stupid but we have to first convert to a list and
+                # numpy array to add the current point value, then back to
+                # a list to append...
+                extraPointsList += list(np.array(list(itertools.product(np.arange(-args.dilationKernel, args.dilationKernel+1), repeat=3)), dtype=np.int32) + p)
+                # We can't easily add new intensity values here, so we will
+                # just fill in the dilated points with the mean afterwards
 
-        print(f'Found {len(pointsList)} unique points after dilation.')
-        # Now fill in the intensity values
-        intensityList += [np.mean(intensityList)*0.8]*(len(pointsList) - len(intensityList))
-        print('Dilation completed!')
+            # Now take unique entries
+            pointsList = np.unique(pointsList + extraPointsList, axis=0)
+
+            print(f'Found {len(pointsList)} unique points after dilation.')
+            # Now fill in the intensity values
+            intensityList += [np.mean(intensityList)*0.8]*(len(pointsList) - len(intensityList))
+            print('Dilation completed!')
 
         # Downsample and convert to arrays
         pointsArr = np.array(pointsList, dtype=np.float32)[::args.downsample]
@@ -492,6 +507,8 @@ if __name__ == '__main__':
                 metadata["analyze_method"] = str(analyzeMethod)
                 metadata["temperature"] = args.temperature
                 metadata["offset"] = args.mu
+                metadata["downsample"] = args.downsample
+                metadata["dilation_kernel"] = args.dilationKernel
                 
                 ds.attrs.update(metadata)
                 ds.attrs.update(config)
@@ -512,8 +529,6 @@ if __name__ == '__main__':
 
             # The axis to look at the top and bottom of
             axis = config["motionDirection"]
-            zBottomFrac = 0.02
-            zTopFrac = 0.05
 
             bottomIndices = np.where(pointsArr[:,axis] - np.min(pointsArr[:,axis]) <= (np.max(pointsArr[:,axis]) - np.min(pointsArr[:,axis]))*zBottomFrac)[0]
             topIndices = np.where(pointsArr[:,axis] - np.min(pointsArr[:,axis]) >= (np.max(pointsArr[:,axis]) - np.min(pointsArr[:,axis]))*zTopFrac)[0]
@@ -530,10 +545,6 @@ if __name__ == '__main__':
             intensityArr = intensityArr[keepIndices]
 
             # Now, correct for the finite beam width.
-            # The parameters for this were just chosen empirically
-            repeats = 0
-            latticeSize = 600
-            p = 5
 
             print(f'\nPerforming single dimension contraction with parameters:\nRepeats: {repeats}\nLattice Size: {latticeSize}\nStrength: {p}')
             

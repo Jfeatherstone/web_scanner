@@ -1,9 +1,9 @@
 #!/bin/bash
 
 #SBATCH -p compute
-#SBATCH -t 02:00:00
-#SBATCH -c 1
-#SBATCH --mem=128G
+#SBATCH -t 04:00:00
+#SBATCH -c 3
+#SBATCH --mem=256G
 #SBATCH --job-name=AlignPC
 #SBATCH --mail-type ALL
 #SBATCH --mail-user jack.featherstone@oist.jp

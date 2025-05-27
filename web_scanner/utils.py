@@ -8,7 +8,7 @@ import colour
 from PIL import Image
 import cv2
 
-def loadPointCloud(path, clean=False, intensity=False, metadata=False, downsample=1):
+def loadPointCloud(path, name=None, intensity=False, metadata=False, downsample=1):
     """
     Load a point cloud from a file.
 
@@ -28,10 +28,16 @@ def loadPointCloud(path, clean=False, intensity=False, metadata=False, downsampl
         Acceptable filetypes are:
             npy, csv, pcd, ply, h5 
 
-    clean : bool
-        Whether to take the cleaned version of the points (if available)
-        or the raw version. Only applies to h5 files that have both
-        available.
+    name : str, optional
+        The name of the dataset if using an h5 file. If there is only
+        a single dataset available in the file, this will be used
+        regardless of the provided value (though a warning will be
+        shown if the name does not match this value).
+
+        Otherwise, the precedence of names will be:
+            1. 'dual'
+            2. 'clean'
+            3. 'raw'
 
     intensity : bool
         Whether to load the intensity data at each point as well as the
@@ -74,14 +80,53 @@ def loadPointCloud(path, clean=False, intensity=False, metadata=False, downsampl
     elif extension == 'h5':
         import h5py
         with h5py.File(path) as f:
-            groupName = 'clean' if clean else 'raw'
-            pointsArr = f[f'{groupName}/points'][:]
+
+            # For this project, the h5 structure should always be:
+            #   <something>/points
+            # so we can look for what options we have.
+            availableDatasets = list(f.keys())
+
+            # Find which have an (N,3) array as a subelement
+            usableDatasets = []
+            for k in availableDatasets:
+                ds = f.get(f'{k}/points', None)
+                if hasattr(ds, '__iter__') and len(ds.shape) == 2 and ds.shape[-1] == 3:
+                    usableDatasets += [k]
+
+            # If we have no options, raise an error
+            if len(usableDatasets) == 0:
+                raise Exception('No points-like datasets contained in this file!')
+
+            else:
+                selectedDataset = None
+
+                # If we have multiple options, we should first check if
+                # the desired name is here
+                if name is not None and name in usableDatasets:
+                    selectedDataset = usableDatasets[0]
+
+                # Print a warning if the desired dataset isn't available
+                if name is not None and name not in usableDatasets:
+                    print(f'Warning: user-provided dataset ({name}) is not among available datasets ({usableDatasets})')
+
+                # If not, we take the first available dataset according
+                # to level of processing (ie. dual > clean > raw)
+                defaultOrder = ['dual', 'clean', 'raw']
+                for d in defaultOrder:
+                    if d in usableDatasets:
+                        selectedDataset = d
+                        break
+            
+            if selectedDataset is None:
+                raise Exception('No usable dataset found')
+
+            pointsArr = f[f'{selectedDataset}/points'][:]
 
             if intensity:
-                intensityArr = f[f'{groupName}/intensity'][:]
+                intensityArr = f[f'{selectedDataset}/intensity'][:]
 
             if metadata:
-                metadataDict = dict(f[f'{groupName}/points'].attrs)
+                metadataDict = dict(f[f'{selectedDataset}/points'].attrs)
 
 
     elif extension == 'ply' or extension == 'pcd':

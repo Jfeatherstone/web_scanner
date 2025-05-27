@@ -13,6 +13,7 @@ from point_cloud_registration import ICP, PlaneICP
 
 import argparse
 import difflib
+import h5py
 from tqdm import tqdm
 
 # This script file is located in its own directory, so just
@@ -261,15 +262,15 @@ if __name__ == '__main__':
     # Arbitrary min size, but if it is less than this, probably it just
     # found garbage.
     if size > 2:
-        outputFile = f'{datasetName1[posA:posA+size]}_dual.h5'
+        outputFile = f'{datasetName1[posA:posA+size]}dual.h5'
     else:
         outputFile = 'output.h5'
 
-    # For h5, we actually use the same file, but just add the
-    # cleaned points alongside the others
+    print(f'Saving to file: {outputFile}')
+
     with h5py.File(outputFile, 'a') as f:
         # All points combined
-        ds = f.create_dataset('points', data=np.concatenate(points, axis=0))
+        ds = f.create_dataset('dual/points', data=np.concatenate(points, axis=0))
 
         # Add new metadata from registration process
         ds.attrs["registration_method"] = 'PlaneICP'
@@ -285,12 +286,14 @@ if __name__ == '__main__':
         ds.attrs["contraction_tether_distance"] = tetherDistance
 
         # Copy the metadata from the old datasets
-        metadataDS1 = f.create_dataset(f'metadata_1')
+        # We give it a dtype but no shape, which leads to this being
+        # an empty (h5py.Empty()) dataset
+        metadataDS1 = f.create_dataset(f'metadata_1', dtype='f')
 
         metadataDS1.attrs["dataset_name"] = os.path.basename(args.pointCloud1)
         metadataDS1.attrs.update(metadata[0])
 
-        metadataDS2 = f.create_dataset(f'metadata_2')
+        metadataDS2 = f.create_dataset(f'metadata_2', dtype='f')
 
         metadataDS2.attrs["dataset_name"] = os.path.basename(args.pointCloud2)
         metadataDS2.attrs.update(metadata[1])
