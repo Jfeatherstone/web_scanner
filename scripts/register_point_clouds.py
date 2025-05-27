@@ -1,5 +1,11 @@
-import numpy as np
+#!/usr/bin/env python3
 
+# I have absolutely no idea why, but for some reason I can a GLIBCXX
+# version error when running this file on our HPC, but somehow importing
+# matplotlib here fixes that error...
+import matplotlib.pyplot as plt
+
+import numpy as np
 import open3d as o3d
 import os
 
@@ -16,6 +22,36 @@ import sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from web_scanner import contractPoints, loadPointCloud, AdaptiveOctree
+
+######################################################
+#
+# Parameters
+
+# Plane ICP registration
+# For more information, see the documentation:
+# https://github.com/scomup/point-cloud-registration/blob/main/point_cloud_registration/plane_icp.py
+maxIterations = 150
+maxDistance = 15
+tolerance = 1e-5
+
+# Local contraction
+repeats = 0
+# Strength of attraction to original points (preserves topology)
+attraction = 1
+# Strength of contraction to reference points (minimizes volume)
+contraction = 0.01
+# Maximum number of points from a single cloud that is contracted at
+# once (this process takes lots of memory for > 1e5 points)
+maxPointsPerBox = 15000
+# Minimum number of points to contract; shouldn't need to be changed.
+minPointsForContraction = 50
+# The maximum distance points are allowed to move from a previous point
+# (but not necessarily their old position).
+tetherDistance = 1 # mm
+
+# End of parameters
+# 
+######################################################
 
 def makeRt(T):
     """
@@ -60,19 +96,39 @@ def savePointCloud(data, outputName, outputType='npy'):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
 
-    parser.add_argument(dest='pointCloud1', type=str, help='The path to the first input point cloud')
-    parser.add_argument(dest='pointCloud2', type=str, help='The path to the second input point cloud')
-    parser.add_argument('--save-all', dest='saveAll', action='store_true', default=False)
+    parser.add_argument(dest='pointCloud1', type=str,
+                        help='The path to the first input point cloud')
+    parser.add_argument(dest='pointCloud2', type=str,
+                        help='The path to the second input point cloud')
+
+    parser.add_argument('--save-all', dest='saveAll', action='store_true', default=False,
+                       help='Include to save the point clouds after each alignment step, instead of just the final one.')
+    parser.add_argument('-d', dest='downsample', type=int, default=1,
+                       help='Integer factor by which to downsample the input point clouds before registration.')
 
     args = parser.parse_args()
-    
-    # DEBUG
-    downsample = 4
 
-    dataArr = [args.pointCloud1, args.pointCloud2]
+    # Print out the parameters and things
+    print(f'Performing point cloud registration with parameters:\n')
+
+    print(f'Plane ICP Alignment')
+    print(f'Max iterations: {maxIterations}')
+    print(f'Max distance: {maxDistance}')
+    print(f'Tolerance: {tolerance}\n')
+
+    print(f'Local Contraction')
+    print(f'Steps: {repeats}')
+    print(f'Attraction: {attraction}')
+    print(f'Contraction: {contraction}')
+    print(f'Maximum points per subdivision: {maxPointsPerBox}')
+    print(f'Minimum points per subdivision: {minPointsForContraction}')
+    print(f'Contraction tether distance: {tetherDistance}\n')
 
     # Load in the point clouds
+
+    dataArr = [args.pointCloud1, args.pointCloud2]
     points = []
+
     # We also will try to load the intensity data of each point to use
     # as the mass during the laplacian contraction (ie. brighter pixels
     # have more influence on the contraction). If this info isn't available
@@ -81,7 +137,7 @@ if __name__ == '__main__':
     metadata = []
 
     for d in dataArr:
-        res = loadPointCloud(d, intensity=True, metadata=True, downsample=downsample)
+        res = loadPointCloud(d, intensity=True, metadata=True, downsample=args.downsample)
 
         # Try to load the intensity data if possible, otherwise just
         # use a static value
@@ -106,15 +162,14 @@ if __name__ == '__main__':
     points[0] = points[0] - np.median(points[0], axis=0)
     points[1] = points[1] - np.median(points[1], axis=0)
 
-    print(f'Step 1: Subtracted minimum from each dimension\n')
+    print(f'Step 1: Subtracted median from each dimension\n')
 
     print('Beginning ICP alignment of point clouds...')
 
     # Step 2: Perform iterative closest point (ICP) alignment of
     # the point clouds, finding the best rigid-body transformation
     # to align the two.
-    # TODO: Move these parameters to top of script
-    icp = PlaneICP(max_iter=100, max_dist=15, tol=1e-4)
+    icp = PlaneICP(max_iter=maxIterations, max_dist=maxDistance, tol=tolerance)
 
     icp.set_target(points[0])
     transformMat = icp.align(points[1])
@@ -134,14 +189,6 @@ if __name__ == '__main__':
 
     # There are many ways to do this, but we do it iteratively here,
     # alternating reference and point set
-    repeats = 0
-    # Strength of attraction to original points (preserves topology)
-    attraction = 1
-    # Strength of contraction to reference points (minimizes volume)
-    contraction = 0.01
-    maxPointsPerBox = 15000
-    minPointsForContraction = 50
-    tetherDistance = 1 # mm
 
     for i in range(repeats): 
         # We have to break up the point cloud since laplacian contraction
@@ -225,6 +272,11 @@ if __name__ == '__main__':
         ds = f.create_dataset('points', data=np.concatenate(points, axis=0))
 
         # Add new metadata from registration process
+        ds.attrs["registration_method"] = 'PlaneICP'
+        ds.attrs["registration_iterations"] = maxIterations
+        ds.attrs["registration_max_distance"] = maxDistance
+        ds.attrs["registration_tolerance"] = tolerance
+
         ds.attrs["contracted"] = repeats > 0
         ds.attrs["contraction_repeats"] = repeats
         ds.attrs["attraction_strength"] = attraction

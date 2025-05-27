@@ -100,10 +100,10 @@ def loadPointCloud(path, clean=False, intensity=False, metadata=False, downsampl
         # If we have intensity info, we remove the lowest intensity
         # points
         if hasattr(intensityArr, '__iter__'):
-            order = np.argsort(intensityArr)
-            numPointsToKeep = int(len(pointsArr) / downsample)
+            order = np.argsort(intensityArr)[::-1]
+            numPointsToKeep = int(len(intensityArr) / downsample)
             pointsArr = pointsArr[order[:numPointsToKeep]]
-            intensityArr = pointsArr[order[:numPointsToKeep]]
+            intensityArr = intensityArr[order[:numPointsToKeep]]
 
         else:
             # Otherwise, we just randomly downsample
