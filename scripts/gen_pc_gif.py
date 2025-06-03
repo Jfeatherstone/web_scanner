@@ -18,6 +18,9 @@ from web_scanner import animateGeometries
 
 POINT_CLOUD_FORMATS = ['npy', 'csv', 'pcd']
 
+# Can be gif or mp4
+DEFAULT_OUTPUT_TYPE = 'gif'
+
 if __name__ == '__main__':  
     parser = argparse.ArgumentParser()
 
@@ -33,12 +36,12 @@ if __name__ == '__main__':
     if args.outputPath is not None:
         outputExt = args.outputPath.split('.')[-1].lower()
 
-        if outputExt != 'gif':
-            outputName = args.outputPath + '.gif'
+        if not (outputExt in ['gif', 'mp4']):
+            outputName = args.outputPath + '.' + DEFAULT_OUTPUT_TYPE
         else:
             outputName = args.outputPath
     else:
-        outputName = '.'.join(args.inputPath.split('/')[-1].split('.')[:-1]) + '.gif'
+        outputName = '.'.join(args.inputPath.split('/')[-1].split('.')[:-1]) + '.' + DEFAULT_OUTPUT_TYPE
 
     outputPath = os.path.join(args.outputDir, outputName)
 
@@ -67,7 +70,7 @@ if __name__ == '__main__':
     pcd = o3d.geometry.PointCloud()
     # Reorder the dimensions, so that way the data is rightside-up
     # If you use this for different data, you might want to change this
-    pcd.points = o3d.utility.Vector3dVector(rawData[:,[0,1,2]])
+    pcd.points = o3d.utility.Vector3dVector(rawData[:,[0,2,1]])
     # Make points black
     pcd.paint_uniform_color((0, 0, 0))
 
@@ -76,6 +79,6 @@ if __name__ == '__main__':
     # line as needed.
     animateGeometries([pcd], outputPath, endAutomatically=True,
                       rotationSpeed=6, maxFrames=300, zoom=0.9,
-                      crop=True, pointSize=1, outputFormat='mp4')
+                      crop=True, pointSize=1)
 
     print(f'Saved as {outputPath}\n') 

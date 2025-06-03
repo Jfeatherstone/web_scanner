@@ -479,6 +479,7 @@ class AdaptiveOctree():
         if self.debug:
             print(f'Partioned space into {len(self.boxes)} boxes, all of which contain points.')
 
+
     def plot(self,
              plotPoints: bool = True,
              plotBoxes: bool = True,
@@ -491,9 +492,6 @@ class AdaptiveOctree():
         ----------
         plotPoints : bool
             Whether to plot the point cloud.
-
-        plotSkeleton : bool
-            Whether to plot the derived skeleton nodes and edges.
 
         backend : {'mpl', 'o3d'}
             Which plotting library to use: matplotlib (`'mpl'`) or
@@ -567,6 +565,97 @@ class AdaptiveOctree():
                 if plotBoxes:
 
                     for i in range(len(self.boxes)):
+                        # 12 edges to a box in 3d, so 24 points needed to define them
+                        # This isn't efficient in the sense it doesn't reuse corners as you
+                        # could, but its such a small number of edges it shouldn't matter
+                        allCornerPoints = getBoxLines(self.boxes[i].getBoxCorner(), self.boxes[i].getBoxSize()).reshape(24,3)
+
+                        boxEdges = o3d.geometry.LineSet()
+                        boxEdges.points = o3d.utility.Vector3dVector(allCornerPoints)
+                        boxEdges.lines = o3d.utility.Vector2iVector([[i,i+1] for i in range(len(allCornerPoints))[::2]])
+                        boxEdges.paint_uniform_color(colour.Color(pick_for=i).rgb)
+
+                        boxOutlines.append(boxEdges)
+
+
+                geometry = geometry + boxPoints + boxOutlines
+
+                o3d.visualization.draw_geometries(geometry)
+
+            else:
+                print(f'Unrecognized backend ({backend}), please use either \'mpl\' or \'o3d\'.')
+
+
+    def plotBox(self,
+                index,
+                plotPoints: bool = True,
+                plotBoxes: bool = True,
+                backend: str = 'o3d',
+                ax=None):
+        """
+        Plot a single box or selection of boxes.
+
+        Parameters
+        ----------
+        index : int or numpy.ndarray(int)
+            Index or indices of box(es) to plot.
+
+        plotPoints : bool
+            Whether to plot the point cloud.
+
+        backend : {'mpl', 'o3d'}
+            Which plotting library to use: matplotlib (`'mpl'`) or
+            Open3D (`'o3d'`).
+
+            Open3D is recommended for larger point clouds, as it renders
+            much faster than matplotlib.
+
+        ax : matplotlib.pyplot.axis, optional
+            The axis on which to plot the requested information, if
+            using the matplotlib backend. If not provided, a new axis
+            will be created.
+
+        kwargs : kwargs
+            Other keyword arguments specific to a given skeletonization
+            subclass. See individual documentation on
+            `_o3d_extra_plot_geometries()` or `_mpl_extra_plot_geometries()`
+            for each subclass for more information.
+
+        Returns
+        -------
+        fig : matplotlib.pyplot.figure
+            Figure object, if using matplotlib backend.
+
+        If using open3d, nothing will be returned.
+        """
+        # 2D plotting always uses matplotlib
+        if self.dim == 2:
+            raise Exception('Not implemented')
+
+        # For 3D we can choose between mpl and o3d
+        elif self.dim == 3:
+
+            if backend == 'mpl':
+                raise Exception('Not implemented')
+
+            elif backend == 'o3d':
+                geometry = []
+
+                boxPoints = []
+
+                if plotPoints:
+                    for i in index if hasattr(index, '__iter__') else [index]:
+                        boxPointCloud = o3d.geometry.PointCloud()
+                        boxPointCloud.points = o3d.utility.Vector3dVector(self.boxes[i].points)
+                        boxPointCloud.paint_uniform_color(colour.Color(pick_for=i).rgb)
+
+                        boxPoints.append(boxPointCloud)
+
+                boxOutlines = []
+
+                if plotBoxes:
+
+                    for i in index if hasattr(index, '__iter__') else [index]:
                         # 12 edges to a box in 3d, so 24 points needed to define them
                         # This isn't efficient in the sense it doesn't reuse corners as you
                         # could, but its such a small number of edges it shouldn't matter

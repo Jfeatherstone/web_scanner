@@ -135,7 +135,7 @@ def loadPointCloud(path, name=None, intensity=False, metadata=False, downsample=
         # library and I'd rather not require it unless you specifically
         # want these file types.
         import pyntcloud
-        cloud = PyntCloud.from_file(path)
+        cloud = pyntcloud.PyntCloud.from_file(path)
         pointsArr = np.array(cloud.points)
     else:
         raise Exception(f'Unsupported filetype: {extension}')

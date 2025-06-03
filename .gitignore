@@ -7,6 +7,9 @@ scripts/clear_ipynb.py
 images/
 *.gif
 
+## Videos
+*.mp4
+
 ## C++
 
 # Prerequisites

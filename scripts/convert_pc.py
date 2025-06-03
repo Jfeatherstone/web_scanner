@@ -5,9 +5,16 @@ import argparse
 import os
 import pandas as pd
 
-import open3d as o3d
 
-POINT_CLOUD_FORMATS = ['npy', 'csv', 'pcd']
+# This script file is located in its own directory, so just
+# to be safe, we add the parent directory (not needed if the package
+# is installed through pip).
+import sys
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from web_scanner import loadPointCloud
+
+POINT_CLOUD_FORMATS = ['npy', 'csv', 'pcd', 'h5']
 
 if __name__ == '__main__':  
     parser = argparse.ArgumentParser()
@@ -26,18 +33,10 @@ if __name__ == '__main__':
     print(f'Converting from {inputExt} to {outputExt}')
 
     # Read in data
-    if inputExt == 'csv':
-        rawData = np.genfromtxt(args.inputPath, delimiter=',')
-        
-    elif inputExt == 'npy':
-        with open(args.inputPath, 'rb') as f:
-            rawData = np.load(f)
-
-    elif inputExt == 'pcd':
-        rawData = np.asarray(o3d.io.read_point_cloud(args.inputPath).points)
-    
-    else:
+    if inputExt not in POINT_CLOUD_FORMATS:
         raise Exception(f'Unsupported input format: {inputExt}')
+
+    rawData = loadPointCloud(args.inputPath)
 
     
     # Write to new format
@@ -48,8 +47,13 @@ if __name__ == '__main__':
         with open(args.outputPath, 'wb') as f:
             np.save(f, rawData)
 
-    elif outputExt == 'pcd':
+    else:
+        import pyntcloud
+        import open3d as o3d
+
         pcd = o3d.geometry.PointCloud()
         pcd.points = o3d.utility.Vector3dVector(rawData)
 
-        o3d.io.write_point_cloud(args.outputPath, pcd)
+        pyntPCD = pyntcloud.PyntCloud.from_instance("open3d", pcd)
+
+        pyntPCD.to_file(args.outputPath)
