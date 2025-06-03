@@ -149,17 +149,14 @@ from web_scanner import analyzeFrame_Metropolis, analyzeFrame_MetropolisLin, ana
 from web_scanner import analyzeFrame_MetropolisGradient
 analyzeMethod = analyzeFrame_MetropolisGradient
 
-# Dilation kernel to try and make the threads more continuous
-dilationKernel = 2
-
 # Parameters for removing points at the top/bottom of the scan
 zBottomFrac = 0.02
-zTopFrac = 0.1
+zTopFrac = 0.08
 
 # The parameters for peak sharpening to account for finite beam width
 repeats = 3
-latticeSize = 800
-p = 3
+latticeSize = 500
+p = 1
 #############################################
 
 
@@ -274,13 +271,14 @@ if __name__ == '__main__':
     parser.add_argument('-c', dest='config', type=str, help='Configuration name to use for reading in data.', default='green')
     parser.add_argument('-t', dest='temperature', type=float, help='Temperature in analysis algorithm.', default=1.)
     parser.add_argument('-m', dest='mu', type=float, help='Offset value in analysis algorithm.', default=255)
-    parser.add_argument('-d', dest='dilationKernel', type=int, help='(half) Dilation kernel to increase continuity after analysis.', default=255)
+    parser.add_argument('-d', dest='dilationKernel', type=int, help='(half) Dilation kernel to increase continuity after analysis.', default=None)
+    parser.add_argument('-n', dest='noiseStrength', type=int, help='Scalar factor for noise to be added to the resulting points.', default=None)
 
     parser.add_argument('-s', dest='start', type=int, help='Index of image to start with', default=None)
     parser.add_argument('-e', dest='end', type=int, help='Index of image to end with', default=None)
     parser.add_argument('--mask', dest='mask', type=str, help='Path to mask to apply to the images', default=None)
     parser.add_argument('--ds', dest='downsample', type=int, help='Factor to downsample scatter points by', default=1)
-    parser.add_argument('--clean', dest='clean', action='store_true', help='Include flag to clean the point cloud after generation.', default=False)
+    parser.add_argument('--contract', dest='contract', action='store_true', help='Include flag to contract the point cloud after generation.', default=False)
 
     args = parser.parse_args()
 
@@ -337,7 +335,7 @@ if __name__ == '__main__':
     print(f'Mask: {maskPath}')
     print(f'Start: {args.start}')
     print(f'End: {args.end}')
-    print(f'Clean: {args.clean}\n')
+    print(f'Contract: {args.contract}\n')
 
     print(f'Config: {args.config}')
     for k,v in config.items():
@@ -437,53 +435,161 @@ if __name__ == '__main__':
         progressBar.close()
         print('')
 
-        if args.dilationKernel is not None and args.dilationKernel > 0:
-            print(f'Beginning point dilation with kernel of {args.dilationKernel}')
+    # We no longer need the pool of processes since the rest of this
+    # isn't parallelized
 
-            # Now we need to dilate the points (to increase connectivity)
-            extraPointsList = []
-            for p in tqdm.tqdm(pointsList):
-                # This is very stupid but we have to first convert to a list and
-                # numpy array to add the current point value, then back to
-                # a list to append...
-                extraPointsList += list(np.array(list(itertools.product(np.arange(-args.dilationKernel, args.dilationKernel+1), repeat=3)), dtype=np.int32) + p)
-                # We can't easily add new intensity values here, so we will
-                # just fill in the dilated points with the mean afterwards
+    ################################################
+    # CONVERT UNITS
+    ################################################
+    # Downsample and convert to arrays
+    pointsArr = np.array(pointsList, dtype=np.float32)[::args.downsample]
+    intensityArr = np.array(intensityList, dtype=np.uint8)[::args.downsample]
 
-            # Now take unique entries
-            pointsList = np.unique(pointsList + extraPointsList, axis=0)
+    # Now we convert to proper units
+    nonScanningDims = [i for i in [0,1,2] if i != config["motionDirection"]]
 
-            print(f'Found {len(pointsList)} unique points after dilation.')
-            # Now fill in the intensity values
-            intensityList += [np.mean(intensityList)*0.8]*(len(pointsList) - len(intensityList))
-            print('Dilation completed!')
+    pointsArr[:,config["motionDirection"]] *= config["imageSpacing"]
+    pointsArr[:,nonScanningDims[0]] *= config["cameraMMPerPixel"]
+    pointsArr[:,nonScanningDims[1]] *= config["cameraMMPerPixel"]
 
-        # Downsample and convert to arrays
-        pointsArr = np.array(pointsList, dtype=np.float32)[::args.downsample]
-        intensityArr = np.array(intensityList, dtype=np.uint8)[::args.downsample]
+    print(f'\nFound {pointsArr.shape[0]} points.')
 
-        # Now we convert to proper units
-        nonScanningDims = [i for i in [0,1,2] if i != config["motionDirection"]]
+    ################################################
+    # TRIM POINT CLOUD
+    ################################################
+    print(f'Trimming point cloud...')
+   
+    # Remove points at the top and bottom of the point cloud
+    # since they are likely noise. 
+    # We have to do this by indices so we can also remove those
+    # values from the brightness array
 
-        pointsArr[:,config["motionDirection"]] *= config["imageSpacing"]
-        pointsArr[:,nonScanningDims[0]] *= config["cameraMMPerPixel"]
-        pointsArr[:,nonScanningDims[1]] *= config["cameraMMPerPixel"]
+    # The axis to look at the top and bottom of
+    axis = config["motionDirection"]
 
-        print(f'\nFound {pointsArr.shape[0]} points.')
+    bottomIndices = np.where(pointsArr[:,axis] - np.min(pointsArr[:,axis]) <= (np.max(pointsArr[:,axis]) - np.min(pointsArr[:,axis]))*zBottomFrac)[0]
+    topIndices = np.where(pointsArr[:,axis] - np.min(pointsArr[:,axis]) >= (np.max(pointsArr[:,axis]) - np.min(pointsArr[:,axis]))*(1-zTopFrac))[0]
 
-        # Save the uncleaned point clouds in requested format(s)
-        # Note that brightness/intensity data will only be saved if
-        # using h5 format
+    removalIndices = np.concatenate((bottomIndices, topIndices))
 
+    # Now get the indices that aren't going to be removed.
+    keepIndices = [i for i in range(len(pointsArr)) if not (i in removalIndices)]
+
+    print(f'Removed {len(bottomIndices)} points in bottom {zBottomFrac} of cloud')
+    print(f'Removed {len(topIndices)} points in top {zTopFrac} of cloud')
+
+    pointsArr = pointsArr[keepIndices]
+    intensityArr = intensityArr[keepIndices]
+
+    ################################################
+    # POINT DILATION
+    ################################################
+    # Dilate the points if requested
+    if args.dilationKernel is not None and args.dilationKernel > 0:
+        print(f'Beginning point dilation with kernel of {args.dilationKernel}')
+
+        # Now we need to dilate the points (to increase connectivity)
+        extraPointsList = []
+        for p in tqdm.tqdm(pointsArr):
+            # This is very stupid but we have to first convert to a list and
+            # numpy array to add the current point value, then back to
+            # a list to append...
+            extraPointsList += list(np.array(list(itertools.product(np.arange(-args.dilationKernel, args.dilationKernel+1), repeat=3)), dtype=np.int32) + p)
+            # We can't easily add new intensity values here, so we will
+            # just fill in the dilated points with the mean afterwards
+
+        # Now take unique entries
+        pointsArr = np.unique(np.concatenate((pointsArr, np.array(extraPointsList))), axis=0)
+
+        print(f'Found {len(pointsArr)} unique points after dilation.')
+        # Now fill in the intensity values
+        intensityArr = np.concatenate((intensityArr, [np.mean(intensityList)*0.8]*(len(pointsArr) - len(intensityArr))))
+        print('Dilation completed!')
+
+
+    ################################################
+    # NOISE
+    ################################################
+    # Add some random noise to the points if requested
+    # This can help fill out some parts better, playing the part
+    # of dilation (but continuous).
+    # Also, if we contract, we should first do that, and then add the noise
+    if args.noiseStrength is not None and args.noiseStrength > 0 and not args.contract:
+        pointsArr += np.random.normal(0, args.noiseStrength*config["cameraMMPerPixel"], size=np.shape(pointsArr))
+
+    ################################################
+    # SAVE DATA
+    ################################################
+    # Save the uncleaned point clouds in requested format(s)
+    # Note that brightness/intensity data will only be saved if
+    # using h5 format
+
+    if 'npy' in args.outputType.lower():
+        with open(f'{outputFile}.npy', 'wb') as f:
+            np.save(f, pointsArr)
+
+        print(f'Saved points to file: {outputFile}.npy')
+
+    if 'csv' in args.outputType.lower():
+        np.savetxt(f'{outputFile}.csv', pointsArr, delimiter=',')
+        print(f'Saved points to file: {outputFile}.csv')
+
+    if 'pcd' in args.outputType.lower():
+        # Only import this now, since it isn't needed otherwise
+        import open3d as o3d
+
+        pcd = o3d.geometry.PointCloud()
+        pcd.points = o3d.utility.Vector3dVector(pointsArr)
+
+        o3d.io.write_point_cloud(f'{outputFile}.pcd', pcd)
+
+        print(f'Saved points to file: {outputFile}.pcd')
+
+    # h5 files are a little more complicated since we want to include
+    # lots of metadata and things
+    if 'h5' in args.outputType.lower():
+        with h5py.File(f'{outputFile}.h5', 'w') as f:
+            # The points as their own dataset
+            ds = f.create_dataset('raw/points', data=pointsArr)
+
+            metadata = {}
+            metadata["analyze_method"] = str(analyzeMethod)
+            metadata["temperature"] = args.temperature
+            metadata["offset"] = args.mu
+            metadata["downsample"] = args.downsample
+            # Can't have None in h5 files
+            metadata["dilation_kernel"] = args.dilationKernel if args.dilationKernel is not None else 0
+            
+            ds.attrs.update(metadata)
+            ds.attrs.update(config)
+
+            # Also save the intensity data
+            ds = f.create_dataset('raw/intensity', data=intensityArr)
+
+        print(f'Saved points to file: {outputFile}.h5')
+
+    ################################################
+    # POINT CONTRACTION
+    ################################################
+    if args.contract:
+        print(f'Contracing points...')
+       
+        print(f'\nPerforming single dimension contraction with parameters:\nRepeats: {repeats}\nLattice Size: {latticeSize}\nStrength: {p}')
+        
+        for _ in range(repeats):
+            pointsArr = contractPointsAlongDimension(pointsArr, config["motionDirection"], latticeSize=latticeSize, p=p)
+
+        # Add noise after contraction if requested
+        if args.noiseStrength is not None and args.noiseStrength > 0:
+            pointsArr += np.random.normal(0, args.noiseStrength*config["cameraMMPerPixel"], size=np.shape(pointsArr))
+
+        # Save the cleaned point clouds in requested format(s)
         if 'npy' in args.outputType.lower():
-            with open(f'{outputFile}.npy', 'wb') as f:
+            with open(f'{outputFile}_clean.npy', 'wb') as f:
                 np.save(f, pointsArr)
 
-            print(f'Saved points to file: {outputFile}.npy')
-
         if 'csv' in args.outputType.lower():
-            np.savetxt(f'{outputFile}.csv', pointsArr, delimiter=',')
-            print(f'Saved points to file: {outputFile}.csv')
+            np.savetxt(f'{outputFile}_clean.csv', pointsArr, delimiter=',')
 
         if 'pcd' in args.outputType.lower():
             # Only import this now, since it isn't needed otherwise
@@ -492,99 +598,25 @@ if __name__ == '__main__':
             pcd = o3d.geometry.PointCloud()
             pcd.points = o3d.utility.Vector3dVector(pointsArr)
 
-            o3d.io.write_point_cloud(f'{outputFile}.pcd', pcd)
+            o3d.io.write_point_cloud(f'{outputFile}_clean.pcd', pcd)
 
-            print(f'Saved points to file: {outputFile}.pcd')
-
-        # h5 files are a little more complicated since we want to include
-        # lots of metadata and things
+        # For h5, we actually use the same file, but just add the
+        # cleaned points alongside the others
         if 'h5' in args.outputType.lower():
-            with h5py.File(f'{outputFile}.h5', 'w') as f:
+            with h5py.File(f'{outputFile}.h5', 'a') as f:
                 # The points as their own dataset
-                ds = f.create_dataset('raw/points', data=pointsArr)
+                ds = f.create_dataset('clean/points', data=pointsArr)
 
-                metadata = {}
-                metadata["analyze_method"] = str(analyzeMethod)
-                metadata["temperature"] = args.temperature
-                metadata["offset"] = args.mu
-                metadata["downsample"] = args.downsample
-                metadata["dilation_kernel"] = args.dilationKernel
-                
-                ds.attrs.update(metadata)
-                ds.attrs.update(config)
+                # Copy over metadata from old points
+                ds.attrs.update(dict(f["raw/points"].attrs))
+
+                # Add new metadata from cleaning process
+                ds.attrs["lower_bound_frac"] = zBottomFrac
+                ds.attrs["upper_bound_frac"] = zTopFrac
+                ds.attrs["contraction"] = repeats > 0
+                ds.attrs["contraction_repeats"] = repeats
+                ds.attrs["contraction_lattice"] = latticeSize
+                ds.attrs["contraction_strength"] = p
 
                 # Also save the intensity data
-                ds = f.create_dataset('raw/intensity', data=intensityArr)
-
-            print(f'Saved points to file: {outputFile}.h5')
-
-        # Now clean up the point cloud as requested
-        if args.clean:
-            print(f'Cleaning points...')
-           
-            # Remove points at the top and bottom of the point cloud
-            # since they are likely noise. 
-            # We have to do this by indices so we can also remove those
-            # values from the brightness array
-
-            # The axis to look at the top and bottom of
-            axis = config["motionDirection"]
-
-            bottomIndices = np.where(pointsArr[:,axis] - np.min(pointsArr[:,axis]) <= (np.max(pointsArr[:,axis]) - np.min(pointsArr[:,axis]))*zBottomFrac)[0]
-            topIndices = np.where(pointsArr[:,axis] - np.min(pointsArr[:,axis]) >= (np.max(pointsArr[:,axis]) - np.min(pointsArr[:,axis]))*zTopFrac)[0]
-
-            removalIndices = np.concatenate((bottomIndices, topIndices))
-
-            # Now get the indices that aren't going to be removed.
-            keepIndices = [i for i in range(len(pointsArr)) if i not in removalIndices]
-
-            print(f'Removed {len(bottomIndices)} points in bottom {zBottomFrac} of cloud')
-            print(f'Removed {len(topIndices)} points in top {zTopFrac} of cloud')
-
-            pointsArr = pointsArr[keepIndices]
-            intensityArr = intensityArr[keepIndices]
-
-            # Now, correct for the finite beam width.
-
-            print(f'\nPerforming single dimension contraction with parameters:\nRepeats: {repeats}\nLattice Size: {latticeSize}\nStrength: {p}')
-            
-            for _ in range(repeats):
-                pointsArr = contractPointsAlongDimension(pointsArr, config["motionDirection"], latticeSize=latticeSize, p=p)
-
-            # Save the cleaned point clouds in requested format(s)
-            if 'npy' in args.outputType.lower():
-                with open(f'{outputFile}_clean.npy', 'wb') as f:
-                    np.save(f, pointsArr)
-
-            if 'csv' in args.outputType.lower():
-                np.savetxt(f'{outputFile}_clean.csv', pointsArr, delimiter=',')
-
-            if 'pcd' in args.outputType.lower():
-                # Only import this now, since it isn't needed otherwise
-                import open3d as o3d
-
-                pcd = o3d.geometry.PointCloud()
-                pcd.points = o3d.utility.Vector3dVector(pointsArr)
-
-                o3d.io.write_point_cloud(f'{outputFile}_clean.pcd', pcd)
-
-            # For h5, we actually use the same file, but just add the
-            # cleaned points alongside the others
-            if 'h5' in args.outputType.lower():
-                with h5py.File(f'{outputFile}.h5', 'a') as f:
-                    # The points as their own dataset
-                    ds = f.create_dataset('clean/points', data=pointsArr)
-
-                    # Copy over metadata from old points
-                    ds.attrs.update(dict(f["raw/points"].attrs))
-
-                    # Add new metadata from cleaning process
-                    ds.attrs["lower_bound_frac"] = zBottomFrac
-                    ds.attrs["upper_bound_frac"] = zTopFrac
-                    ds.attrs["contraction"] = repeats > 0
-                    ds.attrs["contraction_repeats"] = repeats
-                    ds.attrs["contraction_lattice"] = latticeSize
-                    ds.attrs["contraction_strength"] = p
-
-                    # Also save the intensity data
-                    ds = f.create_dataset('clean/intensity', data=intensityArr)
+                ds = f.create_dataset('clean/intensity', data=intensityArr)

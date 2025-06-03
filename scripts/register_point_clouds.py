@@ -36,14 +36,14 @@ maxDistance = 15
 tolerance = 1e-5
 
 # Local contraction
-repeats = 0
+repeats = 3
 # Strength of attraction to original points (preserves topology)
 attraction = 1
 # Strength of contraction to reference points (minimizes volume)
-contraction = 0.01
+contraction = 0.05
 # Maximum number of points from a single cloud that is contracted at
 # once (this process takes lots of memory for > 1e5 points)
-maxPointsPerBox = 15000
+maxPointsPerBox = 30000
 # Minimum number of points to contract; shouldn't need to be changed.
 minPointsForContraction = 50
 # The maximum distance points are allowed to move from a previous point
