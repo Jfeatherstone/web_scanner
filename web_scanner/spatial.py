@@ -1,8 +1,6 @@
 import numpy as np
 import matplotlib.pyplot as plt
 
-from scipy.spatial import KDTree
-
 from .octree import AdaptiveOctree
 
 import robust_laplacian
@@ -307,3 +305,118 @@ def contractPoints(points,
 
     return contractedPoints
 
+def centerOfMassContract(points, neighborRadius=None, numNeighbors=None, strength=1., steps=1, distanceWeights=True, verbose=False, scaleRadius=False):
+    """
+    Contract a point cloud by moving each point towards the center of mass
+    of it's nearest neighbors.
+
+    Parameters
+    ----------
+    points : numpy.ndarray[N,d]
+        The points to contract.
+
+    neighborRadius : float
+        The distance to look around each point to locate neighbors.
+
+        By default is given in absolute units (what units the point
+        cloud is given in) but can be given as a factor of the average
+        nearest neighbor distance; see `scaleRadius` argument.
+
+        Alternatively, you can provide a fixed number of neighbors for
+        each point using the `numNeighbors` argument. If both are
+        provided, `neighborRadius` will override `numNeighbors`.
+
+    numNeighbors : int
+        The number of neighbors to consider for each point.
+
+        Alternatively, you can provide a distance within which points will be
+        considered neighbors using the `neighborRadius` argument.
+        If both are provided, `neighborRadius` will override `numNeighbors`.
+
+    strength : float between 0 and 1
+        The strength of the contraction at each step. A value of 0 means
+        the points don't move at all, and a value of 1 means that each point
+        becomes exactly the center of mass of its neighbors. Otherwise, scaling
+        is linear between the original point and the CoM.
+
+    steps : int
+        The number of contraction steps to perform (ie. how many times to
+        repeat the contraction process).
+
+        Note that generally the computation time will increase at each step if you are
+        finding neighbors through distance (ie. using `neighborRadius`), since
+        the points will become more contracted and therefore there will be more
+        neighbors to reference for each point.
+
+    distanceWeights : bool
+        Whether to use the distance from a neighbor to the current point
+        as a weight when calculating the center of mass.
+
+    scaleRadius : bool
+        Whether to scale the provided value for `neighborRadius` by the average
+        nearest neighbor distance of the point cloud.
+
+    verbose : bool
+        Whether to print debug information and use progress bars throughout
+        the process.
+
+    Returns
+    -------
+    contractedPoints : numpy.ndarray[N,d]
+        The contracted point cloud (in the same order as the original points).
+    """
+    meanPoints = np.copy(points)
+
+    # Make sure we have one of the two ways to decide neighbors
+    if neighborRadius is None and numNeighbors is None:
+        raise Exception('Either `neighborRadius` or `numNeighbors` must be provided!')
+
+    # Note that we don't recompute the average nearest neighbor distance
+    # after each contraction step; I think it is more intuitive to compute
+    # it for the original cloud, and then use that value consistently
+    if scaleRadius:
+        # Compute average NN distance (of the *original* point cloud)
+        kdTree = KDTree(points)
+        nnDistances, nnIndices = kdTree.query(points, 2)
+        avgNNDistance = np.mean(nnDistances[:,1])
+        scaleFactor = avgNNDistance
+    else:
+        # Otherwise, we don't scale the distance at all
+        scaleFactor = 1
+
+    if verbose:
+        print(f'Starting contraction of {len(meanPoints)} points...')
+
+    for i in range(steps):
+        kdTree = KDTree(meanPoints)
+        if verbose:
+            print(f'Constructed KD-Tree for iteration {i}')
+
+        # This is the step that usually takes the longest, especially if your
+        # neighbor radius is relatively large. Using a set number of neigbors
+        # is usually much faster.
+        if neighborRadius is not None:
+            neighborsArr = kdTree.query_ball_tree(kdTree, neighborRadius*scaleFactor)
+            # Compute the distance to each point if necessary
+            if distanceWeights:
+                neighborsDistances = [np.sqrt(np.sum((meanPoints[j] - meanPoints[neighborsArr[j]])**2, axis=-1)) for j in range(len(meanPoints))]
+        else:
+            neighborsDistances, neighborsArr = kdTree.query(meanPoints, numNeighbors)
+
+        newPoints = np.zeros_like(meanPoints)
+
+        if verbose:
+            print(f'Identified neighboring points for iteration {i}')
+
+        for j in tqdm(range(len(meanPoints))) if verbose else range(len(meanPoints)):
+            # 2 / (1 + d) form of the weights
+            weights = (2 / (1 + neighborsDistances[j] / np.max(neighborsDistances[j]))) if distanceWeights else None
+            nearbyCOM = np.average(meanPoints[neighborsArr[j]], axis=0, weights=weights)
+            newPoints[j] = meanPoints[j] + (nearbyCOM - meanPoints[j])*strength
+
+        meanPoints = newPoints
+
+    if verbose:
+        print(f'Completed all iterations!\n')
+
+    return meanPoints
