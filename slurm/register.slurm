@@ -47,7 +47,7 @@ cd $tempdir
 # errors related to zsh, but conda will still be loaded
 source /home/j/john-featherstone/.zshrc > /dev/null 2>&1
 # Activate conda environment
-conda activate pointcloud
+conda activate 311
 
 # Output the processed datasets in the current folder (and then we will
 # copy them to bucket after).

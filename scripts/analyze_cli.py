@@ -85,7 +85,7 @@ from multiprocessing.sharedctypes import Array
 import sys
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from web_scanner import removeBottomPoints, removeTopPoints, contractPointsAlongDimension
+from web_scanner import removeBottomPoints, removeTopPoints, contractPointsAlongDimension, centerOfMassContract
 
 # When providing an input path, we can either specify a video
 # file with one of the former extensions, or a directory containing
@@ -150,13 +150,13 @@ from web_scanner import analyzeFrame_MetropolisGradient
 analyzeMethod = analyzeFrame_MetropolisGradient
 
 # Parameters for removing points at the top/bottom of the scan
-zBottomFrac = 0.02
+zBottomFrac = 0.04
 zTopFrac = 0.08
 
 # The parameters for peak sharpening to account for finite beam width
 repeats = 3
-latticeSize = 500
-p = 1
+#latticeSize = 500
+#p = 1
 #############################################
 
 
@@ -434,6 +434,7 @@ if __name__ == '__main__':
         # Cleanup the progress bar
         progressBar.close()
         print('')
+        print('Cleaning up processing pool...')
 
     # We no longer need the pool of processes since the rest of this
     # isn't parallelized
@@ -441,9 +442,13 @@ if __name__ == '__main__':
     ################################################
     # CONVERT UNITS
     ################################################
+    print(f'Downsampling {len(pointsList)} points by a factor of {args.downsample}')
     # Downsample and convert to arrays
-    pointsArr = np.array(pointsList, dtype=np.float32)[::args.downsample]
-    intensityArr = np.array(intensityList, dtype=np.uint8)[::args.downsample]
+    #selectedIndices = np.random.choice(np.arange(len(pointsList)), replace=False, size=len(pointsList)//args.downsample)
+    #print(f'Selected random indices...')
+
+    pointsArr = np.array(pointsList[::args.downsample], dtype=np.float32)
+    intensityArr = np.array(intensityList[::args.downsample], dtype=np.uint8)
 
     # Now we convert to proper units
     nonScanningDims = [i for i in [0,1,2] if i != config["motionDirection"]]
@@ -559,6 +564,9 @@ if __name__ == '__main__':
             metadata["downsample"] = args.downsample
             # Can't have None in h5 files
             metadata["dilation_kernel"] = args.dilationKernel if args.dilationKernel is not None else 0
+
+            ds.attrs["lower_bound_frac"] = zBottomFrac
+            ds.attrs["upper_bound_frac"] = zTopFrac
             
             ds.attrs.update(metadata)
             ds.attrs.update(config)
@@ -574,10 +582,25 @@ if __name__ == '__main__':
     if args.contract:
         print(f'Contracing points...')
        
-        print(f'\nPerforming single dimension contraction with parameters:\nRepeats: {repeats}\nLattice Size: {latticeSize}\nStrength: {p}')
-        
+        #print(f'\nPerforming single dimension contraction with parameters:\nRepeats: {repeats}\nLattice Size: {latticeSize}\nStrength: {p}')
+       
+        # I used to do this peak sharpening-based contraction, but it always
+        # introduces weird artifacts, so now I use the center of mass
+        # technique below
+        #for _ in range(repeats):
+        #    pointsArr = contractPointsAlongDimension(pointsArr, config["motionDirection"], latticeSize=latticeSize, p=p)
+
         for _ in range(repeats):
-            pointsArr = contractPointsAlongDimension(pointsArr, config["motionDirection"], latticeSize=latticeSize, p=p)
+            # These parameters seem to work pretty well
+            contractionStrength = 0.75
+            contractionRadius = 1.5
+            pointsArr = centerOfMassContract(pointsArr,
+                                             neighborRadius=contractionRadius,
+                                             strength=contractionStrength,
+                                             steps=1, distanceWeights=True, verbose=True)
+
+            # Add some noise between each contraction
+            pointsArr += np.random.normal(0, contractionRadius/2, size=np.shape(pointsArr))
 
         # Add noise after contraction if requested
         if args.noiseStrength is not None and args.noiseStrength > 0:
@@ -605,18 +628,17 @@ if __name__ == '__main__':
         if 'h5' in args.outputType.lower():
             with h5py.File(f'{outputFile}.h5', 'a') as f:
                 # The points as their own dataset
-                ds = f.create_dataset('clean/points', data=pointsArr)
+                ds = f.create_dataset('contracted/points', data=pointsArr)
 
                 # Copy over metadata from old points
                 ds.attrs.update(dict(f["raw/points"].attrs))
 
                 # Add new metadata from cleaning process
-                ds.attrs["lower_bound_frac"] = zBottomFrac
-                ds.attrs["upper_bound_frac"] = zTopFrac
                 ds.attrs["contraction"] = repeats > 0
                 ds.attrs["contraction_repeats"] = repeats
-                ds.attrs["contraction_lattice"] = latticeSize
-                ds.attrs["contraction_strength"] = p
+                #ds.attrs["contraction_lattice"] = latticeSize
+                ds.attrs["contraction_strength"] = contractionStrength
+                ds.attrs["contraction_radius"] = contractionRadius
 
                 # Also save the intensity data
-                ds = f.create_dataset('clean/intensity', data=intensityArr)
+                ds = f.create_dataset('contracted/intensity', data=intensityArr)
