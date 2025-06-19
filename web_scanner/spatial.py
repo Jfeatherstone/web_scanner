@@ -409,8 +409,8 @@ def centerOfMassContract(points, neighborRadius=None, numNeighbors=None, strengt
             print(f'Identified neighboring points for iteration {i}')
 
         for j in tqdm(range(len(meanPoints))) if verbose else range(len(meanPoints)):
-            # 2 / (1 + d) form of the weights
-            weights = (2 / (1 + neighborsDistances[j] / np.max(neighborsDistances[j]))) if distanceWeights else None
+            # 1 / (1 + d) form of the weights
+            weights = (1 / (1 + neighborsDistances[j] / (np.max(neighborsDistances[j]) + 1e-5))) if distanceWeights else None
             nearbyCOM = np.average(meanPoints[neighborsArr[j]], axis=0, weights=weights)
             newPoints[j] = meanPoints[j] + (nearbyCOM - meanPoints[j])*strength
 
