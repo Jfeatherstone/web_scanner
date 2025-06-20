@@ -140,12 +140,11 @@ configKwargs = {"red": redConfig,
 
 # The function to extract points from the images
 # Note that the way that this function is called means that
-# some of the older analyzeFrame methods no longer work. The list of
-# working ones is:
-# - analyzeFrame_Metropolis
-# - analyzeFrame_MetropolisLin
-# - analyzeFrame_Sigmoid
-from web_scanner import analyzeFrame_Metropolis, analyzeFrame_MetropolisLin, analyzeFrame_Sigmoid
+# all of the older version no longer work, since Metropolis gradient
+# function requires some extra parameters. Since this function gives
+# the best results, I don't imagine you'd ever want to switch back,
+# but if you did, you'd have to remove passing of the extra
+# arguments (g2 threshold and kernel size) from the function call.
 from web_scanner import analyzeFrame_MetropolisGradient
 analyzeMethod = analyzeFrame_MetropolisGradient
 
@@ -157,6 +156,16 @@ zTopFrac = 0.08
 repeats = 3
 #latticeSize = 500
 #p = 1
+
+# These parameters are only used if you don't provide a
+# value in the command line
+# See the file web_scanner/analyze_frame.py for more info
+# on what each one does
+DEFAULT_G2_THRESHOLD  = 0.55
+DEFAULT_G2_KERNEL  = 50
+DEFAULT_TEMPERATURE = 2.0
+DEFAULT_MU = 130
+
 #############################################
 
 
@@ -269,8 +278,12 @@ if __name__ == '__main__':
     parser.add_argument('-p', dest='processes', type=int, help='Number of cores to use', default=1)
 
     parser.add_argument('-c', dest='config', type=str, help='Configuration name to use for reading in data.', default='green')
-    parser.add_argument('-t', dest='temperature', type=float, help='Temperature in analysis algorithm.', default=1.)
-    parser.add_argument('-m', dest='mu', type=float, help='Offset value in analysis algorithm.', default=255)
+    # Parameters for analyze frame
+    parser.add_argument('-t', dest='temperature', type=float, help='Temperature in analysis algorithm.', default=DEFAULT_TEMPERATURE)
+    parser.add_argument('-m', dest='mu', type=float, help='Offset value in analysis algorithm.', default=DEFAULT_MU)
+    parser.add_argument('-g', dest='g2Threshold', type=float, help='Threshold value for gradient magnitude.', default=DEFAULT_G2_THRESHOLD)
+    parser.add_argument('-k', dest='g2Kernel', type=float, help='Kernel size for the gradient thresholding mask.', default=DEFAULT_G2_KERNEL)
+    # Extra parameters
     parser.add_argument('-d', dest='dilationKernel', type=int, help='(half) Dilation kernel to increase continuity after analysis.', default=None)
     parser.add_argument('-n', dest='noiseStrength', type=int, help='Scalar factor for noise to be added to the resulting points.', default=None)
 
@@ -330,6 +343,8 @@ if __name__ == '__main__':
 
     print(f'Temperature: {args.temperature}')
     print(f'Mu : {args.mu}\n')
+    print(f'G2 threshold: {args.g2Threshold}\n')
+    print(f'G2 kernel : {args.g2Kernel}\n')
 
     print(f'Downsample factor: {args.downsample}')
     print(f'Mask: {maskPath}')
@@ -362,7 +377,11 @@ if __name__ == '__main__':
 
         # This analyzeMethod is set towards the top of the file
         # planarPoints has shape (N, 2)
-        planarPoints = np.array(analyzeMethod(image * mask, args.temperature, args.mu), dtype=np.int64)
+        planarPoints = np.array(analyzeMethod(image * mask,
+                                              args.temperature,
+                                              args.mu,
+                                              args.g2Threshold,
+                                              args.g2Kernel), dtype=np.int64)
 
         # Now get the brightness values at each point
         brightnessArr = image[planarPoints[:,0], planarPoints[:,1]]
@@ -386,6 +405,20 @@ if __name__ == '__main__':
         threeDimPoints[:,config["motionDirection"]] = i
         threeDimPoints[:,nonScanningDims[0]] = planarPoints[:,0]
         threeDimPoints[:,nonScanningDims[1]] = planarPoints[:,1]
+
+        # DEBUG
+        if not os.path.exists('images/'):
+            os.mkdir('images')
+
+        fig, ax = plt.subplots(1, 2, figsize=(12,6))
+        ax[0].imshow(image)
+
+        ax[1].scatter(*planarPoints.T[::-1], s=0.25, c='tab:red', alpha=0.6)
+        imshow = ax[1].imshow(image)
+        #fig.colorbar(imshow)
+        fig.tight_layout()
+        plt.savefig(f'images/frame_{i}.png')
+        plt.close()
        
         return threeDimPoints, brightnessArr
 
@@ -558,12 +591,17 @@ if __name__ == '__main__':
             ds = f.create_dataset('raw/points', data=pointsArr)
 
             metadata = {}
-            metadata["analyze_method"] = str(analyzeMethod)
+            metadata["analyze_method"] = analyzeMethod.__name__
+
             metadata["temperature"] = args.temperature
             metadata["offset"] = args.mu
-            metadata["downsample"] = args.downsample
+            metadata["g2_threshold"] = args.g2Threshold
+            metadata["g2_kernel"] = args.g2Kernel
+
             # Can't have None in h5 files
             metadata["dilation_kernel"] = args.dilationKernel if args.dilationKernel is not None else 0
+            metadata["downsample"] = args.downsample
+            metadata["noise_strength"] = args.noiseStrength if args.noiseStrength is not None else 0
 
             ds.attrs["lower_bound_frac"] = zBottomFrac
             ds.attrs["upper_bound_frac"] = zTopFrac

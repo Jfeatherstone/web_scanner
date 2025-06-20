@@ -61,11 +61,11 @@ echo "Copying files back to data folder:"
 echo "$dataFolder"
 echo ""
 
-scp -r ./* "deigo:$dataFolder"
+#scp -r ./* "deigo:$dataFolder"
 
 # Clean up by removing our temporary directory
 echo "Cleaning up temporary directory"
-rm -r $tempdir
+#rm -r $tempdir
 
 echo ""
 echo "Done!"
