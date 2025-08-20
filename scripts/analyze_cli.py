@@ -105,31 +105,31 @@ DEFAULT_MASK_NAME = 'mask.png'
 # These values were measured by rotation student Yuliya Osika.
 # Stage mm per step is reused from the old setup, since it
 # should not have changed.
-redConfig = {"cameraMMPerPixel": 0.0328,
-             "stageMMPerStep": 0.00625,
-             "stageStepsPerImage": 20,
-             "motionDirection": 2,
+redConfig = {"camera_mm_per_pixel": 0.0328,
+             "stage_mm_per_step": 0.00625,
+             "stage_steps_per_image": 20,
+             "motion_direction": 2,
              "channel": 0,
-             "reversePlane": False}
+             "reverse_plane": False}
 
 # GREEN
 # These values were measured by rotation student Yuliya Osika
-greenConfig = {"cameraMMPerPixel": 0.0438,
-               "stageMMPerStep": 0.00625,
-               "stageStepsPerImage": 20,
-               "motionDirection": 1,
+greenConfig = {"camera_mm_per_pixel": 0.0438,
+               "stage_mm_per_step": 0.00625,
+               "stage_steps_per_image": 20,
+               "motion_direction": 1,
                "channel": 1,
-               "reversePlane": False}
+               "reverse_plane": False}
 # OLD
 # These two variables were measured once and then
 # used for subsequent data; see lab notebook on
 # 2024-09-19 "Calibration for Camera Pixels and Linear Stage Steps"
-oldConfig = {"cameraMMPerPixel": 0.0370,
-             "stageMMPerStep": 0.00625,
-             "stageStepsPerImage": 20,
-             "motionDirection": 1,
+oldConfig = {"camera_mm_per_pixel": 0.0370,
+             "stage_mm_per_step": 0.00625,
+             "stage_steps_per_image": 20,
+             "motion_direction": 1,
              "channel": 1,
-             "reversePlane": False}
+             "reverse_plane": False}
 
 configKwargs = {"red": redConfig,
                 "green": greenConfig,
@@ -149,20 +149,19 @@ from web_scanner import analyzeFrame_MetropolisGradient
 analyzeMethod = analyzeFrame_MetropolisGradient
 
 # Parameters for removing points at the top/bottom of the scan
+# given as a fraction of the total point cloud height.
 zBottomFrac = 0.04
 zTopFrac = 0.08
 
 # The parameters for peak sharpening to account for finite beam width
 repeats = 3
-#latticeSize = 500
-#p = 1
 
 # These parameters are only used if you don't provide a
 # value in the command line
 # See the file web_scanner/analyze_frame.py for more info
 # on what each one does
-DEFAULT_G2_THRESHOLD  = 0.55
-DEFAULT_G2_KERNEL  = 50
+DEFAULT_G2_THRESHOLD  = 40
+DEFAULT_G2_KERNEL  = 25
 DEFAULT_TEMPERATURE = 2.0
 DEFAULT_MU = 130
 
@@ -329,15 +328,17 @@ if __name__ == '__main__':
     # Make sure the config is valid
     assert args.config.lower() in configKwargs.keys(), f'Invalid configuration name provided: {args.config}'
     config = configKwargs[args.config.lower()]
-    config["imageSpacing"] = config["stageStepsPerImage"] * config["stageMMPerStep"]
+    config["image_spacing"] = config["stage_steps_per_image"] * config["stage_mm_per_step"]
 
     totalFrames = getNumFrames(args.inputPath, args.start, args.end)
 
-    outputFile = Path(args.inputPath).stem + f'_T{args.temperature}' + args.outputExtension
+    datasetName = Path(args.inputPath).stem
+    outputFile = datasetName + args.outputExtension
 
     # Debug info
     print('\nParameters:')
     print(f'Input data: {args.inputPath}')
+    print(f'Dataset name: {datasetName}')
     print(f'Output file: {outputFile}')
     print(f'Processes: {args.processes}\n')
 
@@ -396,29 +397,29 @@ if __name__ == '__main__':
         # Now embed the points in 3D
         threeDimPoints = np.zeros((len(planarPoints), 3))
         # Get the two indices that aren't the direction of motion
-        nonScanningDims = [i for i in [0,1,2] if i != config["motionDirection"]]
+        nonScanningDims = [i for i in [0,1,2] if i != config["motion_direction"]]
 
         # Some configs need to reverse the non motion direction order
         #if config["reversePlane"]:
         #    nonScanningDims = nonScanningDims[::-1]
 
-        threeDimPoints[:,config["motionDirection"]] = i
+        threeDimPoints[:,config["motion_direction"]] = i
         threeDimPoints[:,nonScanningDims[0]] = planarPoints[:,0]
         threeDimPoints[:,nonScanningDims[1]] = planarPoints[:,1]
 
         # DEBUG
-        if not os.path.exists('images/'):
-            os.mkdir('images')
+        #if not os.path.exists('images/'):
+        #    os.mkdir('images')
 
-        fig, ax = plt.subplots(1, 2, figsize=(12,6))
-        ax[0].imshow(image)
+        #fig, ax = plt.subplots(1, 2, figsize=(12,6))
+        #ax[0].imshow(image)
 
-        ax[1].scatter(*planarPoints.T[::-1], s=0.25, c='tab:red', alpha=0.6)
-        imshow = ax[1].imshow(image)
+        #ax[1].scatter(*planarPoints.T[::-1], s=0.25, c='tab:red', alpha=0.6)
+        #imshow = ax[1].imshow(image)
         #fig.colorbar(imshow)
-        fig.tight_layout()
-        plt.savefig(f'images/frame_{i}.png')
-        plt.close()
+        #fig.tight_layout()
+        #plt.savefig(f'images/frame_{i}.png')
+        #plt.close()
        
         return threeDimPoints, brightnessArr
 
@@ -484,11 +485,11 @@ if __name__ == '__main__':
     intensityArr = np.array(intensityList[::args.downsample], dtype=np.uint8)
 
     # Now we convert to proper units
-    nonScanningDims = [i for i in [0,1,2] if i != config["motionDirection"]]
+    nonScanningDims = [i for i in [0,1,2] if i != config["motion_direction"]]
 
-    pointsArr[:,config["motionDirection"]] *= config["imageSpacing"]
-    pointsArr[:,nonScanningDims[0]] *= config["cameraMMPerPixel"]
-    pointsArr[:,nonScanningDims[1]] *= config["cameraMMPerPixel"]
+    pointsArr[:,config["motion_direction"]] *= config["image_spacing"]
+    pointsArr[:,nonScanningDims[0]] *= config["camera_mm_per_pixel"]
+    pointsArr[:,nonScanningDims[1]] *= config["camera_mm_per_pixel"]
 
     print(f'\nFound {pointsArr.shape[0]} points.')
 
@@ -503,7 +504,7 @@ if __name__ == '__main__':
     # values from the brightness array
 
     # The axis to look at the top and bottom of
-    axis = config["motionDirection"]
+    axis = config["motion_direction"]
 
     bottomIndices = np.where(pointsArr[:,axis] - np.min(pointsArr[:,axis]) <= (np.max(pointsArr[:,axis]) - np.min(pointsArr[:,axis]))*zBottomFrac)[0]
     topIndices = np.where(pointsArr[:,axis] - np.min(pointsArr[:,axis]) >= (np.max(pointsArr[:,axis]) - np.min(pointsArr[:,axis]))*(1-zTopFrac))[0]
@@ -553,7 +554,7 @@ if __name__ == '__main__':
     # of dilation (but continuous).
     # Also, if we contract, we should first do that, and then add the noise
     if args.noiseStrength is not None and args.noiseStrength > 0 and not args.contract:
-        pointsArr += np.random.normal(0, args.noiseStrength*config["cameraMMPerPixel"], size=np.shape(pointsArr))
+        pointsArr += np.random.normal(0, args.noiseStrength*config["camera_mm_per_pixel"], size=np.shape(pointsArr))
 
     ################################################
     # SAVE DATA
@@ -591,6 +592,7 @@ if __name__ == '__main__':
             ds = f.create_dataset('raw/points', data=pointsArr)
 
             metadata = {}
+            metadata["dataset"] = datasetName
             metadata["analyze_method"] = analyzeMethod.__name__
 
             metadata["temperature"] = args.temperature
@@ -643,7 +645,7 @@ if __name__ == '__main__':
 
         # Add noise after contraction if requested
         if args.noiseStrength is not None and args.noiseStrength > 0:
-            pointsArr += np.random.normal(0, args.noiseStrength*config["cameraMMPerPixel"], size=np.shape(pointsArr))
+            pointsArr += np.random.normal(0, args.noiseStrength*config["camera_mm_per_pixel"], size=np.shape(pointsArr))
 
         # Save the cleaned point clouds in requested format(s)
         if 'npy' in args.outputType.lower():
@@ -675,7 +677,6 @@ if __name__ == '__main__':
                 # Add new metadata from cleaning process
                 ds.attrs["contraction"] = repeats > 0
                 ds.attrs["contraction_repeats"] = repeats
-                #ds.attrs["contraction_lattice"] = latticeSize
                 ds.attrs["contraction_strength"] = contractionStrength
                 ds.attrs["contraction_radius"] = contractionRadius
 
