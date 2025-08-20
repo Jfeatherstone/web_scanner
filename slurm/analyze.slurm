@@ -3,7 +3,7 @@
 #SBATCH -p compute
 #SBATCH -t 03:00:00
 #SBATCH -c 32
-#SBATCH --mem=256G
+#SBATCH --mem=300G
 #SBATCH --job-name=AnalyzeScan
 #SBATCH --mail-type ALL
 #SBATCH --mail-user jack.featherstone@oist.jp
@@ -49,11 +49,16 @@ source /home/j/john-featherstone/.zshrc > /dev/null 2>&1
 # Activate conda environment
 conda activate 311
 
+# Use ruse to record resource usage
+# See here: https://groups.oist.jp/scs/large-memory-partitions#useruse
+module load ruse
+
 # Output the processed datasets in the current folder (and then we will
 # copy them to bucket after).
 
-# Pass all arguments
-python3 $analyzeScript -p $numCores $@
+# Pass all arguments (ruse to measure how much memory/how many
+# cores I am actually using)
+ruse python3 $analyzeScript -p $numCores $@
 
 # Copy our result back to Bucket. We use "scp" to copy the data 
 # back as bucket isn't writable directly from the compute nodes.
@@ -61,11 +66,11 @@ echo "Copying files back to data folder:"
 echo "$dataFolder"
 echo ""
 
-#scp -r ./* "deigo:$dataFolder"
+scp -r ./* "deigo:$dataFolder"
 
 # Clean up by removing our temporary directory
 echo "Cleaning up temporary directory"
-#rm -r $tempdir
+rm -r $tempdir
 
 echo ""
 echo "Done!"

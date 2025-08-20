@@ -342,8 +342,8 @@ if __name__ == '__main__':
     print(f'Processes: {args.processes}\n')
 
     print(f'Temperature: {args.temperature}')
-    print(f'Mu : {args.mu}\n')
-    print(f'G2 threshold: {args.g2Threshold}\n')
+    print(f'Mu : {args.mu}')
+    print(f'G2 threshold: {args.g2Threshold}')
     print(f'G2 kernel : {args.g2Kernel}\n')
 
     print(f'Downsample factor: {args.downsample}')
@@ -628,17 +628,18 @@ if __name__ == '__main__':
         #for _ in range(repeats):
         #    pointsArr = contractPointsAlongDimension(pointsArr, config["motionDirection"], latticeSize=latticeSize, p=p)
 
-        for _ in range(repeats):
+        for i in range(repeats):
             # These parameters seem to work pretty well
             contractionStrength = 0.75
-            contractionRadius = 1.5
+            contractionRadius = 1.0
             pointsArr = centerOfMassContract(pointsArr,
                                              neighborRadius=contractionRadius,
                                              strength=contractionStrength,
                                              steps=1, distanceWeights=True, verbose=True)
 
-            # Add some noise between each contraction
-            pointsArr += np.random.normal(0, contractionRadius/2, size=np.shape(pointsArr))
+            if i < repeats - 1:
+                # Add some noise between each contraction
+                pointsArr += np.random.normal(0, contractionRadius/2, size=np.shape(pointsArr))
 
         # Add noise after contraction if requested
         if args.noiseStrength is not None and args.noiseStrength > 0:
