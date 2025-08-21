@@ -6,6 +6,9 @@ of interest from each image, creating a 3D point cloud.
 While there are several algorithms available, this script currently
 using a probabilistic sampling algorithm ("Metropolis") similar to the
 Ising model, with the energy being a function of the pixel brightness.
+This is then tethered to a masking algorithm which supresses points that
+are bright but not particularly sharp, since we are looking for thin, 
+thread-like features.
 
 The function is parallelized using the `-p` flag.
 
@@ -16,44 +19,121 @@ python3 analyze_cli.py [opts] <dataset_path>
 Command Line Options
 --------------------
 Input path
-    Input path to the data; can be either a folder containing images,
-    or a video file.
+    Input path to the data; can be either a folder containing images, 
+    or a video file. For allowed formats, see the variables
+    `IMAGE_EXTENSIONS` and `VIDEO_EXTENSIONS` in this file.
 
 Output path, -o
-    Output file path for the data
+    Output folder for the data. Note that the name will be automatically
+    determined based on the input data name.
 
 Output extension, -oe
-    Output file path for the data
+    String to be appended to the output name, for example if you want
+    to test different parameter options and thus have multiple analyzed
+    files for the same dataset.
+
+Output type, -ot
+    The format of the output point cloud. Available formats are:
+
+        ['npy', 'pcd', 'csv', 'h5']
+
+    **Highly recommended** to use h5 format, as this will then include all
+    of the metadata for the experimental and analysis conditions. Multiple
+    formats can be provided as a list (eg. `['csv', 'h5']` ) if you want
+    to save the data in multiple formats.
+
+    You can convert between formats after analysis using the script
+    `scripts/convert_pc.py`. See that file for information.
 
 Processes, -p
-    Number of processors to use
+    Number of processes to use in performing the analysis. Since each frame
+    is analyzed independently, this will speed up the analysis by a factor
+    of roughly p.
 
 Config name, -c
     The name of the preset configuration in this script to use.
-    See below imports for description of each configuration.
+    See definition section in this file for a description of each
+    configuration and/or to create your own.
+
+    This value determines which color channel to analyze, how to space
+    the planar images in 3D, and several other options.
+
+Temperature, -t
+    Controls the 'temperature' of the Metropolis point sampling method.
+    Can be thought of as the temperature in an Ising model if that helps:
+    a higher value means more points will be included in the final point
+    cloud, and a lower value means the algorithm is much more selective.
+
+    For an exact definition, see the source code in `web_scanner/analyze_frame.py`.
+
+    Reasonable values generally range from 0.1 (very few points) to 10 (lots
+    of points).
+
+Mu, -m
+    A parameter of the Metropolis point sampling that sets the 'center'
+    of the probability curve. For simplicity, think of a sigmoid curve:
+    this value controls the shift of the sigmoid, and the temperature
+    controls the slope. The real probability function is not a sigmoid, but
+    qualitatively it is similar.
+
+    For an exact definition, see the source code in `web_scanner/analyze_frame.py`.
+
+    Reasonable values generally range from 50 (lots of points) to 200 (very
+    few points)
+
+G2 Threshold, -g
+    The Metropolis sampling algorithm is tethered to a masking approach
+    in which only points within a certain distance of some 'sharp' feature
+    (judged by the local gradient squared, or G2, of the image) are allowed
+    to be selected.
+
+    Reasonable values generally range from 10 (lots of points) to 100 (very
+    few points).
+
+G2 Kernel, -k
+    The kernel size of the G2 masking, ie. you must be within this distance
+    (in pixel) to a point that is sufficiently sharp (high G2 value) in order
+    to be considered as a point to be sampled.
+
+    Reasonable values generally range from 1 (very few points) to 100 (lots
+    of points).
+
+Downsample factor, -ds
+    Factor to randomly downsample the final number of points
+    by.
+
+Dilation kernel, -d
+    The size by which to dilate the selected voxels, essentially filling
+    in small gaps of the point cloud. Note that this increases the number
+    of points by a factor of roughly kernel**2, so even modest values
+    can cause a high performance computer to run out of memory.
+
+Noise strength, -n
+    The strength of noise to be added to each point in 3D space, with the
+    goal of smoothing out the point cloud. Similar effect to adding a dilation
+    kernel and a higher downsample factor, but less resource intensive.
+
+    This value sets the width of a normal distribution centered at 0 from
+    which random perturbations are drawn.
 
 Start index, -s
-    Index of the frame to start the analysis with
+    Index of the frame to start the analysis with.
 
 End index, -e
-    Index of the frame to end the analysis with
+    Index of the frame to end the analysis with.
 
-Mask, -m
-    Path to the mask file to use. If not given, will
-    look for the file 'mask.png' in the <dataset_path>
-    (only if it is a directory)
+Mask, --mask
+    Path to the mask file to use. If not given, will look for the file
+    'mask.png' in the <dataset_path> (only if it is a directory). To set
+    this default mask name, see the variable `DEFAULT_MASK_NAME`.
 
-Downsample factor, --ds
-    Factor to randomly downsample the final number of points
-    by
-
-Channel, --channel
-    Channel of the image (0, 1, 2) to analyze. If greyscale images,
-    this option is irrelevant
-
-Spacing, --spacing
-    The spacing of the frames; default is 1
-
+Contract, --contract
+    Whether to perform center of mass contraction on the resulting point
+    cloud to clean up messy regions. If performed, this point cloud
+    will be saved separately from the original, either in the same file
+    (if using h5 format) or a separate file with '_contracted' appended
+    to the end of the name (any other format).
+    
 """
 
 import numpy as np
@@ -283,13 +363,13 @@ if __name__ == '__main__':
     parser.add_argument('-g', dest='g2Threshold', type=float, help='Threshold value for gradient magnitude.', default=DEFAULT_G2_THRESHOLD)
     parser.add_argument('-k', dest='g2Kernel', type=float, help='Kernel size for the gradient thresholding mask.', default=DEFAULT_G2_KERNEL)
     # Extra parameters
+    parser.add_argument('-ds', dest='downsample', type=int, help='Factor to downsample scatter points by', default=1)
     parser.add_argument('-d', dest='dilationKernel', type=int, help='(half) Dilation kernel to increase continuity after analysis.', default=None)
     parser.add_argument('-n', dest='noiseStrength', type=int, help='Scalar factor for noise to be added to the resulting points.', default=None)
 
     parser.add_argument('-s', dest='start', type=int, help='Index of image to start with', default=None)
     parser.add_argument('-e', dest='end', type=int, help='Index of image to end with', default=None)
     parser.add_argument('--mask', dest='mask', type=str, help='Path to mask to apply to the images', default=None)
-    parser.add_argument('--ds', dest='downsample', type=int, help='Factor to downsample scatter points by', default=1)
     parser.add_argument('--contract', dest='contract', action='store_true', help='Include flag to contract the point cloud after generation.', default=False)
 
     args = parser.parse_args()
