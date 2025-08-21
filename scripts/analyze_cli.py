@@ -108,18 +108,18 @@ DEFAULT_MASK_NAME = 'mask.png'
 redConfig = {"camera_mm_per_pixel": 0.0328,
              "stage_mm_per_step": 0.00625,
              "stage_steps_per_image": 20,
-             "motion_direction": 2,
-             "channel": 0,
-             "reverse_plane": False}
+             "stage_motion_direction": 2,
+             "camera_channel": 0,
+             "analyze_flip_plane": False}
 
 # GREEN
 # These values were measured by rotation student Yuliya Osika
 greenConfig = {"camera_mm_per_pixel": 0.0438,
                "stage_mm_per_step": 0.00625,
                "stage_steps_per_image": 20,
-               "motion_direction": 1,
-               "channel": 1,
-               "reverse_plane": False}
+               "stage_motion_direction": 1,
+               "camera_channel": 1,
+               "analyze_flip_plane": False}
 # OLD
 # These two variables were measured once and then
 # used for subsequent data; see lab notebook on
@@ -127,9 +127,9 @@ greenConfig = {"camera_mm_per_pixel": 0.0438,
 oldConfig = {"camera_mm_per_pixel": 0.0370,
              "stage_mm_per_step": 0.00625,
              "stage_steps_per_image": 20,
-             "motion_direction": 1,
-             "channel": 1,
-             "reverse_plane": False}
+             "stage_motion_direction": 1,
+             "camera_channel": 1,
+             "analyze_flip_plane": False}
 
 configKwargs = {"red": redConfig,
                 "green": greenConfig,
@@ -374,7 +374,7 @@ if __name__ == '__main__':
         i, image = tup
 
         if len(image.shape) == 3:
-            image = image[:,:,config["channel"]]
+            image = image[:,:,config["camera_channel"]]
 
         # This analyzeMethod is set towards the top of the file
         # planarPoints has shape (N, 2)
@@ -397,13 +397,13 @@ if __name__ == '__main__':
         # Now embed the points in 3D
         threeDimPoints = np.zeros((len(planarPoints), 3))
         # Get the two indices that aren't the direction of motion
-        nonScanningDims = [i for i in [0,1,2] if i != config["motion_direction"]]
+        nonScanningDims = [i for i in [0,1,2] if i != config["stage_motion_direction"]]
 
         # Some configs need to reverse the non motion direction order
-        #if config["reversePlane"]:
+        #if config["analyze_flip_plane"]:
         #    nonScanningDims = nonScanningDims[::-1]
 
-        threeDimPoints[:,config["motion_direction"]] = i
+        threeDimPoints[:,config["stage_motion_direction"]] = i
         threeDimPoints[:,nonScanningDims[0]] = planarPoints[:,0]
         threeDimPoints[:,nonScanningDims[1]] = planarPoints[:,1]
 
@@ -429,7 +429,7 @@ if __name__ == '__main__':
     # just use enumerate alone since that gives something not
     # compatible with multiprocessing (no idea why)
     def combinedGenerator():
-        for i, image in enumerate(loadImages(args.inputPath, start=args.start, end=args.end, channel=config["channel"])):
+        for i, image in enumerate(loadImages(args.inputPath, start=args.start, end=args.end, channel=config["camera_channel"])):
             yield i, image
 
 
@@ -485,9 +485,9 @@ if __name__ == '__main__':
     intensityArr = np.array(intensityList[::args.downsample], dtype=np.uint8)
 
     # Now we convert to proper units
-    nonScanningDims = [i for i in [0,1,2] if i != config["motion_direction"]]
+    nonScanningDims = [i for i in [0,1,2] if i != config["stage_motion_direction"]]
 
-    pointsArr[:,config["motion_direction"]] *= config["image_spacing"]
+    pointsArr[:,config["stage_motion_direction"]] *= config["image_spacing"]
     pointsArr[:,nonScanningDims[0]] *= config["camera_mm_per_pixel"]
     pointsArr[:,nonScanningDims[1]] *= config["camera_mm_per_pixel"]
 
@@ -504,7 +504,7 @@ if __name__ == '__main__':
     # values from the brightness array
 
     # The axis to look at the top and bottom of
-    axis = config["motion_direction"]
+    axis = config["stage_motion_direction"]
 
     bottomIndices = np.where(pointsArr[:,axis] - np.min(pointsArr[:,axis]) <= (np.max(pointsArr[:,axis]) - np.min(pointsArr[:,axis]))*zBottomFrac)[0]
     topIndices = np.where(pointsArr[:,axis] - np.min(pointsArr[:,axis]) >= (np.max(pointsArr[:,axis]) - np.min(pointsArr[:,axis]))*(1-zTopFrac))[0]
@@ -591,22 +591,26 @@ if __name__ == '__main__':
             # The points as their own dataset
             ds = f.create_dataset('raw/points', data=pointsArr)
 
+            # We add 'analyze' before everything because this h5 file
+            # will end up getting metadata added about the experimental
+            # conditions too, so we wouldn't want to confuse the real
+            # temperature for the 'temperature' used in the analysis.
             metadata = {}
             metadata["dataset"] = datasetName
             metadata["analyze_method"] = analyzeMethod.__name__
 
-            metadata["temperature"] = args.temperature
-            metadata["offset"] = args.mu
-            metadata["g2_threshold"] = args.g2Threshold
-            metadata["g2_kernel"] = args.g2Kernel
+            metadata["analyze_temperature"] = args.temperature
+            metadata["analyze_offset"] = args.mu
+            metadata["analyze_g2_threshold"] = args.g2Threshold
+            metadata["analyze_g2_kernel"] = args.g2Kernel
 
             # Can't have None in h5 files
-            metadata["dilation_kernel"] = args.dilationKernel if args.dilationKernel is not None else 0
-            metadata["downsample"] = args.downsample
-            metadata["noise_strength"] = args.noiseStrength if args.noiseStrength is not None else 0
+            metadata["analyze_dilation_kernel"] = args.dilationKernel if args.dilationKernel is not None else 0
+            metadata["analyze_downsample"] = args.downsample
+            metadata["analyze_noise_strength"] = args.noiseStrength if args.noiseStrength is not None else 0
 
-            ds.attrs["lower_bound_frac"] = zBottomFrac
-            ds.attrs["upper_bound_frac"] = zTopFrac
+            ds.attrs["analyze_lower_bound_frac"] = zBottomFrac
+            ds.attrs["analyze_upper_bound_frac"] = zTopFrac
             
             ds.attrs.update(metadata)
             ds.attrs.update(config)
