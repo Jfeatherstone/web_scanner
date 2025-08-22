@@ -10,6 +10,11 @@ import sys
 H5_MATCHING_KEY = 'dataset'
 METADATA_MATCHING_KEY = 'Dataset Name'
 
+# Convert from description of size to the actual size. Of course this is
+# specific to the camera I am using (Nikon D800E).
+cameraSizes = {"Small": [3680, 2456],
+              "Medium": [5520, 3680],
+              "Large": [7360, 4912]}
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
@@ -22,7 +27,14 @@ if __name__ == '__main__':
     args = parser.parse_args()
 
     # Load in the metadata
-    dataframe = pd.read_excel(args.metadataPath)
+    try:
+        dataframe = pd.read_excel(args.metadataPath)
+
+    except:
+        print(f'Error: Not able to load metadata file: {args.metadataPath}. \
+              \nMake sure that this is a valid excel table with information about each trial')
+        print('\n\n\n')
+        sys.exit(0)
 
     print(f'Found metadata file with {len(dataframe)} rows.')
 
@@ -84,6 +96,7 @@ if __name__ == '__main__':
             for i in matchIndices:
                 print('     {dataframe[METADATA_MATCHING_KEY].iloc[i]}')
             print('\n\n\n')
+            sys.exit(0)
 
         # At this point it can be assumed that we have found a single match
 
@@ -94,7 +107,7 @@ if __name__ == '__main__':
 
         # We also convert everything to strings, for example for the date,
         # which otherwise will be a date object from pandas
-        metadataDict = dict(zip(metadataKeys, dataframe.iloc[matchIndices[0]].apply(lambda x : str(x).strip())))
+        metadataDict = dict(zip(metadataKeys, dataframe.iloc[matchIndices[0]]))#.apply(lambda x : str(x).strip())))
 
         # There are a few particular items that we want to edit a bit.
 
@@ -108,6 +121,13 @@ if __name__ == '__main__':
         # just an empty string '' instead.
         for k in metadataDict.keys():
             metadataDict[k] = metadataDict[k] if metadataDict[k] != 'nan' else ''
+
+        # Replace the name of the camera size (eg. "large") with the actual
+        # resolution.
+        metadataDict["image size"] = cameraSizes.get(metadataDict["image size"], [np.nan, np.nan])
+
+        # Fix the date
+        metadataDict["date"] = str(metadataDict["date"].date())
 
         print('\n')
         print('Found metadata for dataset! Attaching the following entries to all attributes in h5 file:')

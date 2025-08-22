@@ -2,7 +2,7 @@
 
 #SBATCH -p compute
 #SBATCH -t 03:00:00
-#SBATCH -c 32
+#SBATCH -c 64
 #SBATCH --mem=300G
 #SBATCH --job-name=AnalyzeScan
 #SBATCH --mail-type ALL
@@ -23,8 +23,11 @@
 # processed files after completion
 dataFolder="/bucket/BandiU/Jack/data/point_clouds/"
 analyzeScript="/bucket/BandiU/Jack/python/web_scanner/scripts/analyze_cli.py"
+metadataScript="/bucket/BandiU/Jack/python/web_scanner/scripts/attach_metadata.py"
+metadataFile="/bucket/BandiU/Jack/data/scans/Scanning Datasets.xlsx"
+
 # Make sure this is matching the slurm settings above
-numCores=32
+numCores=64
 
 # Not recommended to edit below this line unless you know what you're
 # doing.
@@ -59,6 +62,11 @@ module load ruse
 # Pass all arguments (ruse to measure how much memory/how many
 # cores I am actually using)
 ruse python3 $analyzeScript -p $numCores $@
+
+# Now we try and add metadata from the experiment to the file
+# There should only be a single h5 file in this directory, so we
+# don't actually need to know what it is called
+python3 $metadataScript $metadataFile ./*.h5
 
 # Copy our result back to Bucket. We use "scp" to copy the data 
 # back as bucket isn't writable directly from the compute nodes.
