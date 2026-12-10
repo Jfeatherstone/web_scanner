@@ -101,25 +101,21 @@ def loadPointCloud(path, name=None, intensity=False, metadata=False, downsample=
                 selectedDataset = None
 
                 # If we have multiple options, we should first check if
-                # the desired name is here
-                if name is not None and name in usableDatasets:
-                    selectedDataset = usableDatasets[0]
+                # the desired name is here. Otherwise, the default dataset
+                # is 'raw'
+                selectedDataset = 'raw'
 
-                # Print a warning if the desired dataset isn't available
-                if name is not None and name not in usableDatasets:
-                    print(f'Warning: user-provided dataset ({name}) is not among available datasets ({usableDatasets})')
+                if name is not None:
+                    if name in usableDatasets:
+                        selectedDataset = name
 
-                # If not, we take the first available dataset according
-                # to level of processing (ie. dual > clean > raw)
-                defaultOrder = ['dual', 'clean', 'raw']
-                for d in defaultOrder:
-                    if d in usableDatasets:
-                        selectedDataset = d
-                        break
+                    # Print a warning if the desired dataset isn't available
+                    else:
+                        print(f'Warning: user-provided dataset ({name}) is not among available datasets ({usableDatasets})')
+                
+                if selectedDataset not in usableDatasets:
+                    raise ValueError(f'Malformed h5 file; can\'t find \'raw\' dataset.')
             
-            if selectedDataset is None:
-                raise Exception('No usable dataset found')
-
             pointsArr = f[f'{selectedDataset}/points'][:]
 
             if intensity:

@@ -297,6 +297,10 @@ def analyzeFrame_MetropolisGradient(image, t=1, mu=128, g=0.4, kernelSize=5):
     of a pixel (inversely) to compute a probability of selection, similar
     to how spin flips are chosen in an Ising model.
 
+    This is tethered to a gradient masking, where pixels must be within
+    a certain distance (`kernelSize`) if a high gradient (sharp feature)
+    in order to be selected.
+
     Parameters
     ----------
     image : numpy.ndarray[H,W]
@@ -314,6 +318,20 @@ def analyzeFrame_MetropolisGradient(image, t=1, mu=128, g=0.4, kernelSize=5):
         Offset value of the intensity values in the threshold function,
         ie. probability of selection is calculatd as:
             ~ exp(mu / (I(x,y) * t))
+
+    g : float
+        Threshold for gradient masking. The gradient is calculated using
+        the (bidirectional) sobel filter, so reasonable values are generally
+        in the range [0, 2].
+
+    kernelSize : odd int
+        The maximum distance (in pixels) a point can be from a point with a gradient
+        value above the threshold (`g`) and be considered for selection.
+
+        Named as a "kernel" since the mask is computed by remove all gradient
+        values except those above the threshold, burring with a gaussian
+        filter of kernel size `kernelSize`,  and then taking all values
+        above 0 as the mask.
 
     Returns
     -------
