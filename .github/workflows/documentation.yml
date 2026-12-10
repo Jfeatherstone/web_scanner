@@ -26,6 +26,7 @@ jobs:
       - uses: actions/setup-python@v5
       - name: Install dependencies
         run: |
+          apt-get install libegl1
           pip install sphinx sphinx_rtd_theme myst_parser furo sphinx_subfigure numpydoc sphinx-exec-code
           pip install -e .
 
