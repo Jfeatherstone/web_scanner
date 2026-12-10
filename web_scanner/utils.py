@@ -469,3 +469,205 @@ def animateGeometries(geometries, outputFile=None, rotationSpeed=5, maxFrames=No
 
         images[0].save(fullOutputPath, save_all=True, append_images=images[1:], loop=0, duration=int(1/fps*1e3))
 
+
+@numba.jit(nopython=True)
+def gSquared(properFrame):
+    """
+    The gradient squared at each pixel of the image, also known as the convolution
+    of a Laplacian kernel across the image.
+
+    Optimized via `numba`.
+
+    Edge values are padded with values of 0.
+
+    Parameters
+    ----------
+
+    properFrame : np.ndarray[H,W]
+        An array representing a single channel of an image.
+
+
+    Returns
+    -------
+
+    gSqr : np.ndarray[H,W]
+        The gradient squared at every point.
+
+
+    References
+    ----------
+
+    [1] DanielsLab Matlab implementation, https://github.com/DanielsNonlinearLab/Gsquared
+
+    [2] Abed Zadeh, A., Bares, J., Brzinski, T. A., Daniels, K. E., Dijksman, J., Docquier, N.,
+    Everitt, H. O., Kollmer, J. E., Lantsoght, O., Wang, D., Workamp, M., Zhao, Y., & Zheng, H.
+    (2019). Enlightening force chains: A review of photoelasticimetry in granular matter. Granular
+    Matter, 21(4), 83. [10.1007/s10035-019-0942-2](https://doi.org/10.1007/s10035-019-0942-2)
+    """
+    
+    # Take the full size of the image, though know that the outermost row and
+    # column of pixels will be 0
+    gSquared = np.zeros_like(properFrame)
+
+    # Iterate over every pixel
+    # Regardless of whether we have a good region, G^2 needs a buffer of 1 pixel on each
+    # side, so we have to crop down more
+    for j in range(1, np.shape(properFrame)[0]-1):
+        for k in range(1, np.shape(properFrame)[1]-1):
+            # I've put a little picture of which pixels we are comparing
+            # for each calculation (O is the current pixel, X are the
+            # ones we are calculating)
+
+            # - - -
+            # X O X
+            # - - -
+            g1 = float(properFrame[j, k-1]) - float(properFrame[j, k+1])
+
+            # - X -
+            # - O -
+            # - X -
+            g2 = float(properFrame[j-1, k]) - float(properFrame[j+1, k])
+
+            # - - X
+            # - O -
+            # X - -
+            g3 = float(properFrame[j-1, k+1]) - float(properFrame[j+1, k-1])
+
+            # X - -
+            # - O -
+            # - - X
+            g4 = float(properFrame[j-1, k-1]) - float(properFrame[j+1, k+1])
+
+            gSquared[j,k] = (g1*g1/4.0 + g2*g2/4.0 + g3*g3/8.0 + g4*g4/8.0)/4.0
+
+    return gSquared
+
+
+def spatialClusterCenters(points, l=.001, randomize=False, wrapPoints=None, pointWeights=None, return_weights=False):
+    """
+    Partition a set of points in clusters, and compute the
+    center of each cluster.
+
+    Generates clusters using `pepe.topology.spatialClusterLabels()`; see
+    this method for more information.
+
+    Parameters
+    ----------
+    points : numpy.ndarray[N,d]
+        Array of N points in d-dimensions
+
+    l : float
+        Distance threshold to consider two points as being in the
+        same cluster. Given as fraction of the total system size.
+
+    randomize : bool
+        The clustering processes is dependent on the order of
+        the points; if `randomOrder=True`, the provided array will
+        be indexed in a random order, otherwise it will be accessed
+        exactly as provided. 
+        
+        See documentation for `pepe.topology.spatialClusterLabels()`.
+
+    wrapPoints : numpy.ndarray[d] or float or None
+        If the space is periodic, the size of each dimension. If
+        a single value is given, this will be used for all dimensions.
+
+        If None, no periodicity is assumed.
+
+        Can have a mix of periodic and non-periodic dimensions,
+        eg. spherical coordinates should have:
+            `wrapPoints=[None, 2*np.pi, np.pi]`
+
+    pointWeights : numpy.ndarray[N] or None
+        An array of weights to be used in finding the center of
+        mass of each cluster. If `None`, every point will be
+        weighted the same.
+
+    return_weights : bool
+        Whether to return the weight -- defined as the fraction of
+        points included in that cluster -- alongside the centers.
+
+        If a weight is given for each point using `pointWeights`, this
+        will be used in calculating the weight of a cluster.
+        
+    Returns
+    -------
+    centers : numpy.ndarray[N, d]
+        Array of N points in d-dimensions representing the detected
+        clusters in the system.
+
+    weights : numpy.ndarray[N]
+        Array of weights -- defined as fraction of all points included
+        in each cluster -- for each cluster. Only returned if
+        `return_weights=True`.
+
+    """
+    labels = spatialClusterLabels(points, l=l, randomize=randomize, wrapPoints=wrapPoints)
+    numLabels = int(np.max(labels))+1
+
+    if hasattr(pointWeights, '__iter__'):
+        individualWeights = pointWeights
+    else:
+        individualWeights = np.ones_like(labels)
+
+    # Compute the center of each cluster
+    weights = np.zeros(numLabels)
+    centers = np.zeros((numLabels, np.shape(points)[-1]))
+     
+    # If our data is periodic, we can't just take the average of
+    # the positions, we have to account for the possibility
+    # that a cluster wraps around a boundary.
+    if hasattr(wrapPoints, '__iter__') or wrapPoints is not None:
+        for i in range(numLabels):
+            indices = np.where(labels == i)[0]
+            # We can check if we have a discontinuous jump by looking at the
+            # sort changes in each dimension. If there is a jump that is larger
+            # than half of the dimension size, this means that boundary needs to
+            # be factored in.
+            boundaryCrosses = [False]*np.shape(points)[-1]
+            divideCenters = [np.nan]*np.shape(points)[-1]
+            for j in range(np.shape(points)[-1]):
+                oneDimPoints = np.sort(points[indices,j])
+                diffArr = oneDimPoints[1:] - oneDimPoints[:-1]
+                maxIndex = np.argmax(np.abs(diffArr))
+                boundaryCrosses[j] = np.abs(diffArr[maxIndex]) > wrapPoints[j]/2
+                # Record where the center of the gap between the two sides is
+                divideCenters[j] = (oneDimPoints[maxIndex] + oneDimPoints[maxIndex+1])/2
+
+            # Now we adjust the axes that were identified
+            # Not the best naming but this array contains points that
+            # are wrapped whereas wrapPoints contains the actual points
+            # at which the space wraps around itself...
+            wrappedPoints = np.array(points)[indices]
+            for j in np.where(boundaryCrosses)[0]:
+                # We have to find all of the points on one side of the wrap
+                preWrapIndices = np.where(wrappedPoints[:,j] < divideCenters[j])
+                # Move them to the other side of the wrap
+                wrappedPoints[preWrapIndices,j] += wrapPoints[j]
+
+            # Take the weighted average
+            centers[i] = np.average(wrappedPoints, weights=individualWeights[indices], axis=0)
+            weights[i] = np.sum(individualWeights[indices]) / np.sum(individualWeights)
+
+            # Adjust in case we ended up outside on the wrong side
+            # of the boundary
+            # TODO
+            axisNeedsAdjusting = (centers[i] / wrapPoints) > 1
+            for j in np.where(axisNeedsAdjusting)[0]:
+                centers[i][j] -= wrapPoints[j]
+
+    else:
+        for i in range(numLabels):
+            indices = np.where(labels == i)
+            # Weighted average
+            centers[i] = np.average(np.array(points)[indices], weights=individualWeights[indices], axis=0)
+            weights[i] = np.sum(individualWeights[indices]) / np.sum(individualWeights)
+
+    order = np.argsort(weights)[::-1]
+    centers = centers[order]
+    weights = weights[order]
+    
+    if return_weights:
+        return centers, weights
+        
+    return centers

@@ -7,8 +7,6 @@ from scipy.signal import savgol_filter
 from scipy.stats import linregress
 from scipy.spatial import KDTree
 
-from pepe.preprocess import imageType, checkImageType, maskFeature, polygonMask, removePadding, rectMask
-
 def detectEnclosureBoundaries(image, spaceSkipInterval=20, intensityThreshold=5, outlierSig=0.2, minNeighbors=1, neighborDistanceFactor=3, extremaFrac=0.05, debug=False):
     """
     Detect the edges of an enclosure (rectangular shape).
@@ -260,6 +258,7 @@ def generateMask(dataFolder, greenChannel=1, imageExtension='png', numSamples=5,
     postCenters : numpy.ndarray[6,2]
         The centers of the posts in the enclosure. Given in [y,x] order.
     """
+    from pepe.preprocess import imageType, checkImageType, maskFeature, polygonMask, removePadding, rectMask
 
     imageFiles = np.sort([f for f in os.listdir(dataFolder) if f[-3:].lower() == imageExtension.lower()])
 

@@ -11,7 +11,7 @@ setuptools.setup(
     author='Jack Featherstone',
     author_email='jack.featherstone@proton.me',
     url='http://www.github.com/jfeatherstone/web_scanner',
-    install_requires=['scipy', 'numpy', 'matplotlib', 'scikit-image'],
+    install_requires=['scipy', 'numpy', 'matplotlib', 'scikit-image', 'Pillow', 'open3d', 'colour', 'opencv-python', 'numba', 'robust_laplacian', 'anytree', 'tqdm'],
     license='MIT',
     classifiers=[
         'License :: OSI Approved :: MIT License',

@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 from scipy.signal import savgol_filter
 from scipy.spatial import KDTree
 
-from pepe.utils import courseGrainField
+from .course_grain import courseGrainField
 
 import robust_laplacian
 from scipy import sparse

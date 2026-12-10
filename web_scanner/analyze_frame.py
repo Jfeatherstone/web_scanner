@@ -10,8 +10,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 from skimage.filters import sobel, gaussian
 
-from pepe.analysis import gSquared
-from pepe.topology import spatialClusterCenters
+from .utils import gSquared, spatialClusterCenters
 
 def analyzeFrame_MeanBrightness(image, threshold=1, mask=1):
     """
