@@ -14,12 +14,12 @@ from pathlib import Path
 root_dir = str(Path(__file__).resolve().parents[2])
 sys.path.insert(0, root_dir)
 
-import web_scanner
+#import web_scanner
 
 project = 'web_scanner'
 copyright = '2026, Jack Featherstone'
 author = 'Jack Featherstone'
-release = web_scanner.__version__
+#release = web_scanner.__version__
 
 # -- General configuration ---------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#general-configuration
